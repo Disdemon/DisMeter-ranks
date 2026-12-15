@@ -1567,12 +1567,14 @@
       document.createTextNode(" › "), el("span", { text: c.name })]));
     const srv = document.createTextNode(` ${c.class || "Unknown class"} · server ${c.server}`);
     DMProgress.serverName(c.server).then((n) => { srv.textContent = ` ${c.class || "Unknown class"} · ${n}`; });
-    view.append(el("div", { class: "boss-head" }, [el("div", {}, [
+    const perf = el("div", { class: "ch-perf" });  // what DisMeter saw of them: under "Raids & logs" once the profile (profile.js) is up
+    const head = el("div", { class: "boss-head" }, [el("div", {}, [
       el("h1", { class: "ch-name", text: c.name, style: ccStyle(c.class) || null }),
       el("div", { class: "where" }, [classBadge(CLASSES[c.cls], ABBR[c.cls], "big"), srv,
         ...(c.legion ? [document.createTextNode(" · "), el("a", { href: legionHref(c.server, c.legion), text: `⚑ ${c.legion}` })] : [])]),
-    ])]));
-    view.append(el("div", { class: "tiles" }, [
+    ])]);
+    view.append(head, perf);
+    perf.append(el("div", { class: "tiles" }, [
       DM.tile("Ranked runs", String(ranked.reduce((n, r) => n + r.runs, 0))),
       DM.tile("Logs", String(c.pulls)), DM.tile("Logged kills", String(kills)),
       DM.tile("Best DPS", short(Math.max(0, ...ranked.map((r) => r.best.dps), ...(best ? [best.best.dps] : [])))),
@@ -1580,7 +1582,7 @@
     const stars = ranked.length ? await getJSON("allstars.json.gz").catch(() => null) : null;
     if (stars) {  // their place among the class's all stars, when they're in its top
       const list = (stars.classes || {})[c.class] || [], at = list.findIndex((r) => r.name === c.name && r.server === c.server);
-      if (at >= 0) view.querySelector(".tiles").append(DM.tile("All stars", list[at].points.toFixed(1), `#${at + 1} ${c.class}`));
+      if (at >= 0) perf.querySelector(".tiles").append(DM.tile("All stars", list[at].points.toFixed(1), `#${at + 1} ${c.class}`));
     }
 
     const docs = await Promise.all(ranked.map((r) => loadRanks(r.npc)));  // for each best run's parse
@@ -1597,12 +1599,12 @@
     if (bpa != null) {
       const big = (v, k, sub) => el("div", { class: "perf" }, [el("span", { class: `perf-v parse pz-${pzTier(Math.floor(v))}` }, [el("b", { text: v.toFixed(1) })]),
         el("span", { class: "perf-k", text: k }), el("span", { class: "perf-s", text: sub })]);
-      view.append(el("div", { class: "perfs" }, [
+      perf.append(el("div", { class: "perfs" }, [
         big(bpa, "Best performance average", `their best parse on each of ${bestP.filter((x) => x != null).length} ranked bosses`),
         mpa != null ? big(mpa, "Median performance average", "their median parse over their logged kills of each boss") : null,
         el("div", { class: "perf-legend" }, [pzLegend()])]));
     }
-    if (ranked.length) view.append(el("div", { class: "panel", style: "margin-bottom:18px" }, [
+    if (ranked.length) perf.append(el("div", { class: "panel", style: "margin-bottom:18px" }, [
       el("div", { class: "hd" }, [el("span", { text: "Ranked runs" }), el("span", { class: "sub", text: "kills sent for the rankings, best of each boss" })]),
       el("div", { class: "bd" }, [el("div", { class: "cr cb-head" }, [
         el("span", { text: "Boss" }), el("span", { text: "As" }), el("span", { class: "n", text: "Runs" }),
@@ -1622,17 +1624,12 @@
     ]));
 
     // the armory from NCSoft's character page (armory.js) when the server has it; until then, and without it, the gear their latest log saw
-    const official = el("div");
-    view.append(official);
-    let fromLog = null;
-    if (window.DMArmory && c.server != null && c.name) DMArmory.panel(c.server, c.name, DM).then((box) => {
-      if (!box) return;
-      official.replaceWith(box);
-      if (fromLog) fromLog.remove();
-    });
-    if (c.gear && (c.gear.worn || []).length) {  // the armory, as Notmeter's character pages: their gear in their latest log
+    let fromLog = null, profiled = false;
+    if (window.DMProfile && c.server != null && c.name) DMProfile.render(c.server, c.name, DM, { head, perf, c, legionHref,
+      bpa, pz: bpa != null ? pzTier(Math.floor(bpa)) : null }).then((ok) => { profiled = ok; if (ok && fromLog) fromLog.remove(); });
+    if (c.gear && (c.gear.worn || []).length && !profiled) {  // the armory, as Notmeter's character pages: their gear in their latest log
       const g = c.gear, lv = skillLevels(g.skillLevels);
-      view.append(fromLog = el("div", { class: "panel", style: "margin-bottom:18px" }, [
+      perf.append(fromLog = el("div", { class: "panel", style: "margin-bottom:18px" }, [
         el("div", { class: "hd" }, [el("span", { text: "Armory" }),
           el("a", { class: "sub", href: `#/log/${g.log}`, text: `as their latest log saw it${g.start ? ` · ${new Date(g.start * 1000).toLocaleDateString()}` : ""} ›` })]),
         el("div", { class: "bd" }, [
@@ -1640,7 +1637,7 @@
             .map(([k, v]) => el("span", {}, [el("span", { class: "muted", text: k }), el("b", { text: num(v) })]))),
           el("div", { class: "ar-grid" }, [gearGrid(g.worn), lv ? el("div", {}, [el("h4", { text: "Skill levels" }), lv]) : null])])]));
     }
-    if (c.bosses.length) view.append(el("div", { class: "panel" }, [
+    if (c.bosses.length) perf.append(el("div", { class: "panel" }, [
       el("div", { class: "hd" }, [el("span", { text: "Logged bosses" }), el("span", { class: "sub", text: "best kill of each, in uploaded logs" })]),
       el("div", { class: "bd" }, [el("div", { class: "cb cb-head" }, [
         el("span", { text: "Boss" }), el("span", { class: "n", text: "Kills" }), el("span", { class: "n", text: "Best DPS" }),
@@ -1654,14 +1651,14 @@
     ]));
 
     const prog = await progression(c, DM);
-    if (prog) view.append(prog);
+    if (prog) perf.append(prog);
 
     // each kill's parse, as Warcraft Logs lists a character's logs: against the ranked kills of their class on that boss
     const rankDocs = new Map(await Promise.all([...new Set(c.logs.filter((l) => l.result === "kill").map((l) => l.boss.npc))]
       .map(async (npc) => [npc, await loadRanks(npc)])));
     const parseCell = (l) => l.result === "kill" && l.dps > 0
       ? parseEl(parseOf(rankDocs.get(l.boss.npc), l.class, l.dps), l.boss.name) : el("span", { class: "parse none", text: "" });
-    if (c.logs.length) view.append(el("div", { class: "panel", style: "margin-top:18px" }, [
+    if (c.logs.length) perf.append(el("div", { class: "panel", style: "margin-top:18px" }, [
       el("div", { class: "hd" }, [el("span", { text: "Logs" }), el("span", { class: "sub", text: "latest first · parse: kills only" })]),
       el("div", { class: "bd" }, [el("div", { class: "cl cl-head" }, [
         el("span", { text: "Parse", title: "Better than this % of ranked kills of the boss by the class" }),

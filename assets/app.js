@@ -16,7 +16,7 @@
   const num = (n) => Math.round(n).toLocaleString("en-US");
 
   // -- routing -------------------------------------------------------------------------
-  function parts() { return (location.hash.replace(/^#/, "") || "/").split("/").filter(Boolean); }
+  function parts() { return (location.hash.replace(/^#/, "").split("?")[0] || "/").split("/").filter(Boolean); }
 
   function markNav() {
     const path = "/" + parts().join("/");

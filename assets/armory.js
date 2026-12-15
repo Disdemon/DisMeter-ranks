@@ -124,7 +124,8 @@
   // "lists", most carried first). A line within the first N on the list (N: how many lines the piece holds) counts 1,
   // lower on the list 0.75, off it 0; a piece scores the sum over its capacity, out of 100; the character, the mean.
   const KIND = { 1: "Weapon", 2: "Off hand", 3: "Helm", 4: "Shoulders", 5: "Chest", 6: "Legs", 7: "Gloves", 8: "Boots", 19: "Cloak",
-    10: "Necklace", 11: "Earring", 12: "Earring", 13: "Ring", 14: "Ring", 15: "Bracelet", 16: "Bracelet", 17: "Belt", 22: "Amulet", 23: "Rune", 24: "Rune" };
+    10: "Necklace", 11: "Earring", 12: "Earring", 13: "Ring", 14: "Ring", 15: "Bracelet", 16: "Bracelet", 17: "Belt", 22: "Amulet", 23: "Rune", 24: "Rune",
+    41: "Chalice", 42: "Parchment", 43: "Compass", 44: "Bell", 45: "Mirror" };
   const BANDS = [[75, "Excellent"], [55, "Good"], [35, "Fair"], [0, "Weak"]];
   const bandOf = (n) => BANDS.find(([min]) => n >= min)[1];
   function scoreGear(gear, lists) {
@@ -166,15 +167,8 @@
         + "A piece scores out of 100; the character, the mean. Wanted: the top of the list this piece lacks. How high a line rolled doesn't count." })]);
   }
 
-  async function gearCheck(a, host) {
-    if (!/^[A-Z][a-z]+$/.test(a.class || "")) return [];
-    const best = await apiJSON(`v1/builds/lines/${a.class}.json`).catch(() => null);
-    if (!best || !(best.lines || []).length) return [];
-    const scored = best.lists ? scoreGear(a.gear, best.lists) : [];
-    for (const g of scored) {
-      const b = host.closest(".ac") && host.closest(".ac").querySelector(`[data-slot="${g.slot}"] .ac-score`);
-      if (b) { b.textContent = String(g._score.score); b.className = `ac-score ls-${bandOf(g._score.score).toLowerCase()}`; b.title = `Line score ${g._score.score}`; }
-    }
+  // each line's total over their gear against the median total among the best of the class
+  function checkPart(a, best) {
     const mine = new Map();
     for (const g of a.gear) if (g.slot < 41) for (const x of g.sub || []) {
       const v = String(x.value || "").replace("+", ""), pct = v.endsWith("%"), n = parseFloat(v);
@@ -191,11 +185,23 @@
         el("span", { class: "gc-v", text: v ? fmt(r, v) : (common ? "missing" : "—") }),
         el("span", { class: "muted gc-of", text: `of ${fmt(r, r.value)}` })]);
     });
-    host.replaceChildren(scored.length ? scorePart(a, scored, best) : "", el("h4", { text: `Gear check · against ${who(a, best)}` }),
+    return el("div", { class: "gc-wrap" }, [el("h4", { text: `Gear check · against ${who(a, best)}` }),
       el("div", { class: "gc" }, [0, 1].map(() => el("div", { class: "gc-row gc-head" }, [el("span", { text: "Line" }), el("span", { class: "gc-have", text: "Carry" }),
         el("span", { text: "vs median" }), el("span", { class: "gc-v", text: "Theirs" }), el("span", { class: "gc-of", text: "Median" })])).concat(rows)),
       el("p", { class: "muted note", text: `Each line's total over their gear (arcana aside), against the median total among the best ${a.class}s on every boss `
-        + "who carry it (the tick); the share is how many of them carry it. A line most of them carry that this character lacks reads missing." }));
+        + "who carry it (the tick); the share is how many of them carry it. A line most of them carry that this character lacks reads missing." })]);
+  }
+
+  async function gearCheck(a, host) {
+    if (!/^[A-Z][a-z]+$/.test(a.class || "")) return [];
+    const best = await apiJSON(`v1/builds/lines/${a.class}.json`).catch(() => null);
+    if (!best || !(best.lines || []).length) return [];
+    const scored = best.lists ? scoreGear(a.gear, best.lists) : [];
+    for (const g of scored) {
+      const b = host.closest(".ac") && host.closest(".ac").querySelector(`[data-slot="${g.slot}"] .ac-score`);
+      if (b) { b.textContent = String(g._score.score); b.className = `ac-score ls-${bandOf(g._score.score).toLowerCase()}`; b.title = `Line score ${g._score.score}`; }
+    }
+    host.replaceChildren(scored.length ? scorePart(a, scored, best) : "", checkPart(a, best));
     return scored;
   }
 
@@ -250,8 +256,12 @@
       el("span", { class: "up-what" }, [el("span", { class: "lb-track" }, [el("span", { class: "lb-fill", style: `width:${Math.min(100, b.percent)}%` })])]),
       el("b", { class: "up-how", text: `${b.total - b.open} left` })]))]);
     if (!groups.length) return el("p", { class: "muted", text: "Nothing left to do that NCSoft's page shows: every piece at its most." });
-    return el("div", { class: "up" }, groups.map(([t, sub, rows]) => el("div", { class: "up-g" }, [
-      el("h4", {}, [t, el("span", { class: "muted up-c", text: ` · ${rows.length}` })]), el("p", { class: "muted up-sub", text: sub }), ...rows])));
+    const SHOWN = 6;
+    return el("div", { class: "up" }, groups.map(([t, sub, rows]) => {
+      rows.forEach((r, i) => { if (i >= SHOWN) r.hidden = true; });
+      const more = rows.length > SHOWN ? el("button", { class: "linkish ac-more", text: `All ${rows.length} ›`, onclick: () => { rows.forEach((r) => { r.hidden = false; }); more.remove(); } }) : null;
+      return el("div", { class: "up-g" }, [el("h4", {}, [t, el("span", { class: "muted up-c", text: ` · ${rows.length}` })]), el("p", { class: "muted up-sub", text: sub }), ...rows, more]);
+    }));
   }
 
   // the Daevanion boards: each a grid of its nodes, open ones lit, and what the open ones give; all boards added up
@@ -402,5 +412,6 @@
     draw();
   }
 
-  window.DMArmory = { panel, gradeColor, SLOT, viewGear };
+  window.DMArmory = { panel, gradeColor, SLOT, viewGear,
+    _: { itemCard, pips, pic, plus, num, ago, esc, gradeColor, SLOT, KIND, BANDS, bandOf, scoreGear, MARK, totals, upgradesPart, who, checkPart } };
 })();
