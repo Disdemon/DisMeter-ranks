@@ -2412,3 +2412,9 @@ button.up-row:hover { background: var(--panel-2); }
 .mt-sk-ic.xs { width: 20px; height: 20px; border-radius: 4px; }
 @media (max-width: 900px) { .mt-heat-wrap { grid-template-columns: 1fr; } }
 .mt-heat-grid .pf-dv { width: 100%; box-sizing: border-box; }
+/* profile Daevanion: against the meta */
+.pf-vsm { margin-left: auto; cursor: pointer; } .pf-vsm input { accent-color: var(--accent); }
+.pf-dv.vs-meta .pf-node:not(.on):not(.miss) { opacity: .3; }
+.pf-node.miss { opacity: 1 !important; border: 2px dashed var(--accent) !important; background: color-mix(in oklab, var(--accent) 12%, #101014); }
+.pf-node.miss img { filter: grayscale(.4) brightness(.8); }
+.pf-node.rare-pick { box-shadow: 0 0 0 2px var(--cmp-b) inset; }

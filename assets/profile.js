@@ -98,8 +98,10 @@
   }
 
   // ---- Daevanion ----
-  function daevanion(a, DM) {
+  function daevanion(a, DM, mt) {
     const { pic, num, esc } = H();
+    const metaOfBoard = new Map(((mt && mt.grids) || []).map((g) => [g.name, new Map(g.nodes.map((n) => [`${n[0]},${n[1]}`, n[6]]))]));
+    let vsMeta = false, current = null;
     const boards = (a.boards || []).filter((b) => (b.nodes || []).length);
     if (!(a.boards || []).length) return [el("p", { class: "muted", text: "No Daevanion boards on their page." })];
     const icon = new Map([...(a.skills || []), ...(a.stigmas || [])].map((s) => [s.name, s.icon]));
@@ -114,20 +116,36 @@
     const effRow = (t, withIcon) => { const e = effect(t); if (!e) return el("div", { class: "pf-eff", text: t });
       return el("div", { class: "pf-eff" }, [withIcon ? pic(icon.get(e.name), "ac-ic xs") : null, el("span", { text: e.name }), el("b", { text: `+${e.v}${e.pct}` })]); };
     function show(b) {
+      current = b;
       for (const x of list.querySelectorAll(".pf-board")) x.classList.toggle("on", x.dataset.id === String(b.id));
       const rows = Math.max(...b.nodes.map((n) => n[0])), cols = Math.max(...b.nodes.map((n) => n[1]));
-      const grid = el("div", { class: "pf-dv", style: `grid-template-columns:repeat(${cols},1fr)` }, b.nodes.map(([r, cl, kind, grade, open, name, eff]) => {
-        const sk = kind === "skill" ? nodeSkill(eff, name) : null;
-        const n = el("span", { class: `pf-node ${kind} g-${(grade || "").toLowerCase()}${open ? " on" : ""}`, style: `grid-row:${r};grid-column:${cl}` },
+      const shares = metaOfBoard.get(b.name);
+      const grid = el("div", { class: "pf-dv" + (vsMeta && shares ? " vs-meta" : ""), style: `grid-template-columns:repeat(${cols},1fr)` }, b.nodes.map(([r, cl, kind, grade, open, name, eff]) => {
+        const sk = kind === "skill" ? nodeSkill(eff, name) : null, share = shares ? shares.get(`${r},${cl}`) : null;
+        const miss = vsMeta && share != null && !open && share >= 50, extra = vsMeta && open && kind !== "start" && share != null && share < 25;
+        const n = el("span", { class: `pf-node ${kind} g-${(grade || "").toLowerCase()}${open ? " on" : ""}${miss ? " miss" : ""}${extra ? " rare-pick" : ""}`, style: `grid-row:${r};grid-column:${cl}` },
           sk && icon.get(sk) ? [el("img", { src: icon.get(sk), alt: "", loading: "lazy", referrerpolicy: "no-referrer" })] : []);
         n.addEventListener("mousemove", (ev) => DM.showTip(ev, `<b>${esc(sk || name || (kind === "start" ? "Start" : "Node"))}</b>${eff ? `<br>${esc(eff)}` : ""}`
-          + `<br><span class="muted">${open ? "Open" : "Not open"}${grade && grade !== "None" ? " · " + esc(grade) : ""}</span>`));
+          + `<br><span class="muted">${open ? "Open" : "Not open"}${grade && grade !== "None" ? " · " + esc(grade) : ""}</span>`
+          + (share != null ? `<br><span class="muted">${share}% of the meta have it open</span>` : "")));
         n.addEventListener("mouseleave", () => DM.hideTip());
         return n;
       }));
-      mid.replaceChildren(el("div", { class: "pf-hd" }, [el("h3", { text: `${b.name} board` }), el("span", { class: "pf-hint", text: `${b.open} of ${b.total} nodes · ${rows}×${cols}` })]),
-        grid, el("div", { class: "pf-key" }, [el("i", { class: "pf-node stat on" }), "Stat", el("i", { class: "pf-node stat g-unique on" }), "Rare stat",
+      const toggle = shares ? el("label", { class: "pf-hint pf-vsm" }, [el("input", { type: "checkbox", checked: vsMeta ? "" : null, onchange: (e) => { vsMeta = e.target.checked; show(current); } }), " Against the meta"]) : null;
+      const missing = shares ? b.nodes.filter((n) => !n[4] && (shares.get(`${n[0]},${n[1]}`) || 0) >= 50) : [];
+      mid.replaceChildren(el("div", { class: "pf-hd" }, [el("h3", { text: `${b.name} board` }), el("span", { class: "pf-hint", text: `${b.open} of ${b.total} nodes · ${rows}×${cols}` }), toggle]),
+        grid, vsMeta && shares ? el("div", { class: "pf-key" }, [el("i", { class: "pf-node stat miss" }), `Not open, but half the meta or more has it (${missing.length})`,
+          el("i", { class: "pf-node stat on rare-pick" }), "Open, but under a quarter of the meta has it"])
+          : el("div", { class: "pf-key" }, [el("i", { class: "pf-node stat on" }), "Stat", el("i", { class: "pf-node stat g-unique on" }), "Rare stat",
           el("i", { class: "pf-node skill g-rare on" }), "Skill", el("i", { class: "pf-node stat" }), "Not open"]));
+      if (vsMeta && shares && missing.length) {
+        const by = new Map();
+        for (const n of missing) if (n[2] === "skill") { const k = nodeSkill(n[6], n[5]), v = shares.get(`${n[0]},${n[1]}`), t = by.get(k) || { n: 0, top: 0 }; t.n++; t.top = Math.max(t.top, v); by.set(k, t); }
+        const sk = [...by].sort((x, y) => y[1].top - x[1].top);
+        if (sk.length) mid.append(el("h4", { class: "pf-sub", text: "Skill nodes the meta takes that they don't" }),
+          el("div", { class: "pf-chips" }, sk.slice(0, 10).map(([n, t]) => el("span", { class: "pf-chip", title: `${t.n} node${t.n === 1 ? "" : "s"}; the most taken by ${t.top}% of the meta` }, [
+            icon.get(n) ? pic(icon.get(n), "ac-ic xs") : null, el("span", { text: t.n > 1 ? `${n} ×${t.n}` : n }), el("b", { text: `${t.top}%` })]))));
+      }
       side.replaceChildren(el("div", { class: "pf-hd" }, [el("h3", { text: "This board" })]),
         ...(b.stats || []).map((t) => effRow(t)), (b.skills || []).length ? el("h4", { class: "pf-sub", text: "Skill levels" }) : null,
         ...(b.skills || []).map((t) => effRow(t, true)));
@@ -550,7 +568,7 @@
     const [best, mt] = await Promise.all([linesOf(a.class), metaOf(a.class)]);
     const tabs = [["overview", "Overview", () => overview(a, DM, go)]];
     if (parts.perf) tabs.push(["logs", "Raids & logs", () => [parts.perf]]);
-    tabs.push(["daev", "Daevanion", () => daevanion(a, DM)], ["up", "Upgrades", () => upgrades(a, DM, best, mt)], ["skills", "Skills", () => skills(a, mt)],
+    tabs.push(["daev", "Daevanion", () => daevanion(a, DM, mt)], ["up", "Upgrades", () => upgrades(a, DM, best, mt)], ["skills", "Skills", () => skills(a, mt)],
       ["titles", "Titles", () => titles(a)], ["hist", "History", () => historyTab(a, DM)], ["vs", "Compare", () => compareTab(a, DM, best, query)]);
     const made = new Map(), pane = el("div", { class: "pf-pane" });
     const bar = el("nav", { class: "pf-tabs", role: "tablist" }, tabs.map(([id, label]) => el("button", { class: "pf-tab", role: "tab", "data-tab": id, onclick: () => go(id) }, [
