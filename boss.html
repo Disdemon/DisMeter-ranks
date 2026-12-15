@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Boss mechanics — DisMeter</title>
 <link rel="preload" href="assets/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
+<script>for(const[k,d]of[["theme","dark"],["accent","amber"],["density","cozy"],["cc","on"],["heads","carved"]])document.documentElement.setAttribute("data-"+k,localStorage.getItem("dm-"+k)||d)</script>
 <meta name="dm-data" content=".">
 <meta name="dm-api" content="https://aion-2-ranks-ofbip7-5ec9cb-159-195-13-21.sslip.io/">
 <link rel="stylesheet" href="assets/style.css">
@@ -16,14 +17,18 @@
       <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 27 9v14L16 30 5 23V9z" class="m1"/><path d="M16 7v18M11 12v10M21 12v10" class="m2"/><circle cx="16" cy="7" r="2.2" class="m3"/></svg>
       <span>Dis<b>Meter</b></span>
     </a>
-    <nav class="top-nav">
-      <a href="index.html#/rankings" class="on">Rankings</a>
-      <a href="index.html#/bosses" data-match="/bosses /log/ /compare/">Logs</a>
-      <a href="index.html#/field" data-match="/field">Timers</a>
-      <a href="index.html#/market" data-match="/market">Black Market</a>
+    <nav class="top-nav" id="nav">
+      <div class="ni"><a href="index.html#/rankings" data-match="/rankings /boss/ /character/ /legion/ /search" class="on" aria-haspopup="true">Rankings<svg class="caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a>
+        <div class="menu"><a href="index.html#/rankings"><b>Boss rankings</b><span>Every ranked boss, its top runs and parses</span></a><a href="index.html#/rankings/allstars"><b>All stars</b><span>Points over every ranked boss, by class</span></a><a href="index.html#/search"><b>Find a character</b><span>Any character or legion's runs</span></a></div></div>
+      <div class="ni"><a href="index.html#/bosses" data-match="/bosses /log/ /compare/" aria-haspopup="true">Logs<svg class="caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a>
+        <div class="menu"><a href="index.html#/bosses"><b>Recent logs</b><span>Every pull uploaded, kills and wipes</span></a><a href="index.html#/bosses/mechanics"><b>Boss mechanics</b><span>Cast timelines learned from real pulls</span></a></div></div>
+      <div class="ni"><a href="index.html#/field" data-match="/field" aria-haspopup="true">Field<svg class="caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a>
+        <div class="menu"><a href="index.html#/field"><b>Boss timers</b><span>Which field bosses are up on your server</span></a><a href="index.html#/field/pets"><b>Pets</b><span>Every pet and where it's found</span></a></div></div>
+      <div class="ni"><a href="index.html#/market" data-match="/market">Black Market</a></div>
     </nav>
     <span class="spacer"></span>
     <button class="theme-btn" id="theme" aria-label="Light or dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/></svg></button>
+    <button class="theme-btn" id="gear" aria-label="Settings" aria-expanded="false" aria-controls="prefs"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
 </header>
 <main>

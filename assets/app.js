@@ -20,10 +20,11 @@
 
   function markNav() {
     const path = "/" + parts().join("/");
-    for (const a of nav.children) {
+    for (const a of nav.querySelectorAll(":scope > .ni > a")) {
       const on = (a.dataset.match || "").split(" ").some((m) => m && path.startsWith(m));
       a.classList.toggle("on", on);
     }
+    if (document.activeElement && nav.contains(document.activeElement)) document.activeElement.blur();  // a menu closes once you pick
   }
 
   // what log.js needs from the shell; cleanup is set by a view that runs (the replay player)
@@ -41,7 +42,7 @@
       const head = p[0] || "home";
       if (head === "home") await viewHome(view);
       else if (head === "bosses") await viewBosses(view);
-      else if (head === "rankings") await viewRankings(view);
+      else if (head === "rankings") await viewRankings(view, p[1]);
       else if (head === "boss") await viewBoss(view, p[1]);
       else if (head === "log" && p[2] === "replay") await DMLog.viewReplay(p[1], DM, p[3]);
       else if (head === "log") await DMLog.viewLog(p[1], DM);
@@ -55,7 +56,9 @@
     } catch (e) {
       view.append(el("p", { class: "muted", text: `Couldn't load that: ${e.message}` }));
     }
-    scrollTo(0, 0);
+    // a part of a page (#/rankings/allstars, #/bosses/mechanics): there, else the top
+    const part = p[1] && view.querySelector(`[data-anchor="${CSS.escape(p[1])}"]`);
+    if (part) part.scrollIntoView({ block: "start" }); else scrollTo(0, 0);
   }
 
 
@@ -64,7 +67,7 @@
     const all = await bossIndex();
     const ranked = all.filter((b) => b.ranked);
     const [docs, recent, stars] = await Promise.all([
-      Promise.all(ranked.map((b) => getJSON(`ranks/${b.npc}.json.gz`).catch(() => null))),
+      Promise.all(ranked.map((b) => loadRanks(b.npc))),
       apiJSON("v1/logs/recent.json").catch(() => ({ logs: [] })),
       getJSON("allstars.json.gz").catch(() => null),
     ]);
@@ -245,7 +248,7 @@
   setInterval(nextUp, 60000);
 
   // -- bosses grid ---------------------------------------------------------------------
-  async function viewBosses(view) {
+  async function viewBosses(view, part) {
     view.append(
       el("h1", { text: "Combat logs" }),
       el("p", { class: "lead", text: "Every pull DisMeter players uploaded, and every dungeon boss learned from them: "
@@ -262,8 +265,10 @@
       if (!groups.has(place)) groups.set(place, []);
       groups.get(place).push(b);
     }
+    let first = true;
     for (const [place, bosses] of groups) {
-      view.append(el("h2", { class: "group-hd", text: place }));
+      view.append(el("h2", { class: "group-hd", text: place, "data-anchor": first ? "mechanics" : null }));
+      first = false;
       view.append(el("div", { class: "boss-cards" }, bosses.map(bossCard)));
     }
     const unnamed = all.length - named.length;
@@ -290,7 +295,7 @@
   }
 
   // -- rankings landing ----------------------------------------------------------------
-  async function viewRankings(view) {
+  async function viewRankings(view, part) {
     view.append(
       el("h1", { text: "Rankings" }),
       el("p", { class: "lead", text: "Public ranked parses, by boss. DPS percentiles per class and "
@@ -298,9 +303,65 @@
     );
     const ranked = (await bossIndex()).filter((b) => b.ranked);
     if (!ranked.length) { view.append(el("p", { class: "muted", text: "No ranked bosses yet." })); return; }
-    view.append(el("div", { class: "boss-cards" }, ranked.map((b) => bossCard({ ...b, name: b.name || `Boss ${b.npc}` }))));
+    const docs = await Promise.all(ranked.map((b) => loadRanks(b.npc)));
+    view.append(rankTable(ranked, docs));
+    view.append(el("div", { class: "legend-row" }, [pzLegend()]));
     const stars = await getJSON("allstars.json.gz").catch(() => null);
-    if (stars) view.append(allStars(stars));
+    if (stars) { const sp = allStars(stars); sp.dataset.anchor = "allstars"; view.append(sp); }
+  }
+
+  // every ranked boss in one table, as WCL's zone rankings: a filter bar over it (dungeon, difficulty, a name, the order)
+  function bestOf(doc) {
+    let best = null, cls = "";
+    for (const [c, list] of Object.entries((doc && doc.top) || {})) for (const r of list) if (r.name && (!best || r.dps > best.dps)) { best = r; cls = c; }
+    return best ? { ...best, cls } : null;
+  }
+  function rankTable(ranked, docs) {
+    const rows = ranked.map((b, i) => {
+      const d = docs[i] || {};
+      const where = (b.where || d.where || "").split(",");
+      return { b, name: b.name || d.name || `Boss ${b.npc}`, place: where[0].trim() || "Other", tier: where.slice(1).join(",").trim(),
+        best: bestOf(d), classes: Object.keys(d.top || {}).length };
+    });
+    const places = [...new Set(rows.map((r) => r.place))].sort();
+    const tiers = [...new Set(rows.map((r) => r.tier).filter(Boolean))].sort();
+    const f = { place: "", tier: "", q: "", sort: "kills" };
+    const sel = (label, key, opts) => el("label", { class: "fl" }, [el("span", { text: label }),
+      el("select", { onchange: (e) => { f[key] = e.target.value; draw(); } }, opts.map(([v, t]) => el("option", { value: v, text: t })))]);
+    const find = el("input", { type: "search", placeholder: "Find a boss", "aria-label": "Find a boss" });
+    find.addEventListener("input", () => { f.q = find.value.trim().toLowerCase(); draw(); });
+    const bar = el("div", { class: "filters" }, [
+      sel("Dungeon", "place", [["", "All dungeons"], ...places.map((p) => [p, p])]),
+      tiers.length ? sel("Difficulty", "tier", [["", "Any"], ...tiers.map((t) => [t, t])]) : null,
+      sel("Sort", "sort", [["kills", "Most kills"], ["fast", "Fastest kill"], ["dps", "Best DPS"], ["name", "Name"]]),
+      el("label", { class: "fl grow" }, [el("span", { text: "Boss" }), find]),
+    ]);
+    const body = el("div", { class: "rt-body" });
+    const count = el("span", { class: "sub" });
+    function draw() {
+      let list = rows.filter((r) => (!f.place || r.place === f.place) && (!f.tier || r.tier === f.tier) && (!f.q || r.name.toLowerCase().includes(f.q)));
+      const by = { kills: (a, c) => c.b.fights - a.b.fights, fast: (a, c) => (a.b.fastest || 1e9) - (c.b.fastest || 1e9),
+        dps: (a, c) => ((c.best && c.best.dps) || 0) - ((a.best && a.best.dps) || 0), name: (a, c) => a.name.localeCompare(c.name) };
+      list = list.slice().sort(by[f.sort]);
+      count.textContent = `${list.length} of ${rows.length} bosses`;
+      body.replaceChildren(...(list.length ? list.map((r) => el("a", { class: "rt-row", href: `#/boss/${r.b.npc}` }, [
+        el("span", { class: "rt-boss" }, [bossPic(r.b.npc, "rt-pic") || el("span", { class: "bpic rt-pic none" }),
+          el("span", { class: "rt-nm" }, [el("b", { text: r.name }), el("span", { class: "faint", text: [r.place, r.tier].filter(Boolean).join(" · ") })])]),
+        el("span", { class: "n", text: num(r.b.fights) }),
+        el("span", { class: "n", text: r.b.fastest ? mmss(r.b.fastest) : "—" }),
+        r.best ? el("span", { class: "rt-who", style: ccStyle(CLS[r.best.cls] || r.best.cls) || null }, [classBadge(CLS[r.best.cls] || r.best.cls, INITIAL[r.best.cls]),
+          el("span", { class: "nm", text: r.best.name })]) : el("span", { class: "faint", text: "—" }),
+        el("span", { class: "n b", text: r.best ? num(r.best.dps) : "—" }),
+        el("span", { class: "n rt-cls", text: `${r.classes}` }),
+      ])) : [el("p", { class: "muted pad", text: "No boss matches." })]));
+    }
+    draw();
+    return el("section", { class: "panel rt" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Ranked bosses" }), count]),
+      bar,
+      el("div", { class: "rt-row rt-head" }, [el("span", { text: "Boss" }), el("span", { class: "n", text: "Kills" }), el("span", { class: "n", text: "Fastest" }),
+        el("span", { text: "Best run" }), el("span", { class: "n", text: "DPS" }), el("span", { class: "n rt-cls", text: "Classes" })]),
+      body]);
   }
 
   // WCL's all stars: points over every ranked boss (each boss gives the parse of the character's best run)

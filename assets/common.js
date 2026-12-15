@@ -46,7 +46,7 @@ function bossIndex() {
       for (const [v, enrage] of b.variants || []) known.set(String(v), { name: b.name, skills: b.skills, enrage, base: b.npc });
     }
     const npcs = [...new Set([...ranked, ...pulled])];
-    const docs = await Promise.all(npcs.map((n) => ranked.has(n) ? getJSON(`ranks/${n}.json.gz`).catch(() => null) : null));
+    const docs = await Promise.all(npcs.map((n) => ranked.has(n) ? loadRanks(n) : null));
     const out = npcs.map((n, i) => {
       const g = known.get(n), d = docs[i];
       return { npc: +n, name: (g && g.name) || (d && d.name) || null, where: (d && d.where) || "",
@@ -88,19 +88,47 @@ function svgEl(tag, attrs = {}) {
 const TIER = { red: "deadly", orange: "danger", blue: "watch", none: "none", "": "none" };
 const TIER_RANK = { deadly: 3, danger: 2, watch: 1, none: 0 };
 
-// theme: default dark, remembered, never an auto-flip
-(function theme() {
-  const saved = localStorage.getItem("dm-theme");
-  if (saved) document.documentElement.setAttribute("data-theme", saved);
-  addEventListener("DOMContentLoaded", () => {
-    const btn = document.getElementById("theme");
-    if (btn) btn.addEventListener("click", () => {
-      const now = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
-      document.documentElement.setAttribute("data-theme", now);
-      localStorage.setItem("dm-theme", now);
-    });
-  });
-})();
+// -- your settings: theme (dark by default, never an auto-flip), accent, density, class colours, headings.
+// Each is remembered in this browser and set on <html> as data-<name>, which style.css reads.
+const PREFS = {
+  theme: { key: "dm-theme", label: "Theme", def: "dark", opts: [["dark", "Dark"], ["light", "Light"]] },
+  accent: { key: "dm-accent", label: "Accent", def: "amber", opts: [["amber", "Amber"], ["aether", "Aether"], ["violet", "Violet"],
+    ["crimson", "Crimson"], ["jade", "Jade"], ["silver", "Silver"]], swatch: true },
+  density: { key: "dm-density", label: "Tables", def: "cozy", opts: [["cozy", "Comfortable"], ["compact", "Compact"]] },
+  cc: { key: "dm-cc", label: "Class colours", def: "on", opts: [["on", "On"], ["off", "Off"]] },
+  heads: { key: "dm-heads", label: "Headings", def: "carved", opts: [["carved", "Carved"], ["plain", "Plain"]] },
+};
+const pref = (name) => localStorage.getItem(PREFS[name].key) || PREFS[name].def;
+function setPref(name, v) {
+  localStorage.setItem(PREFS[name].key, v);
+  document.documentElement.setAttribute(`data-${name}`, v);
+}
+for (const name of Object.keys(PREFS)) document.documentElement.setAttribute(`data-${name}`, pref(name));
+
+// the header's two buttons: the theme flips at once; the gear opens every setting
+addEventListener("DOMContentLoaded", () => {
+  const btn = document.getElementById("theme");
+  if (btn) btn.addEventListener("click", () => setPref("theme", pref("theme") === "light" ? "dark" : "light"));
+  const gear = document.getElementById("gear");
+  if (!gear) return;
+  const box = el("div", { class: "prefs", id: "prefs", role: "dialog", "aria-label": "Settings", hidden: "" });
+  function draw() {
+    box.replaceChildren(el("div", { class: "prefs-hd", text: "Settings" }),
+      ...Object.entries(PREFS).map(([name, p]) => el("div", { class: "pref" }, [
+        el("span", { class: "pref-k", text: p.label }),
+        el("div", { class: "pref-v" + (p.swatch ? " sw" : ""), role: "radiogroup", "aria-label": p.label }, p.opts.map(([v, t]) =>
+          el("button", { class: "pref-o" + (pref(name) === v ? " on" : ""), role: "radio", "aria-checked": String(pref(name) === v),
+            title: t, "data-v": v, onclick: () => { setPref(name, v); draw(); } }, p.swatch ? [el("i", { class: `swatch a-${v}` }), el("span", { text: t })] : [t]))),
+      ])),
+      el("p", { class: "prefs-note", text: "Kept in this browser." }));
+  }
+  draw();
+  gear.after(box);
+  const open = (on) => { box.hidden = !on; gear.setAttribute("aria-expanded", String(on)); if (on) draw(); };
+  gear.addEventListener("click", (e) => { e.stopPropagation(); open(box.hidden); });
+  document.addEventListener("click", (e) => { if (!box.hidden && !e.composedPath().includes(box) && e.target.isConnected) open(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !box.hidden) { open(false); gear.focus(); } });
+});
 
 // -- game pictures (assets/game/, made by site/tools/import_art.py; NCSOFT's, see the footer) ---------
 // index.json says which exist, so a missing one is a text badge, not a broken image.
@@ -162,13 +190,15 @@ function parseOf(doc, cls, dps, period = "all") {
   while (k < 99 && p[k + 1] <= dps) k++;
   return Math.floor(k + (p[k + 1] > p[k] ? (dps - p[k]) / (p[k + 1] - p[k]) : 0));
 }
-// the rank stone of a parse (the client's share(): its top 1%, 5%, 25%, 50%, 75%) and the number, in words too
+// a parse's tier, as Warcraft Logs colours them: grey under 25, green, blue from 50, purple from 75, orange from 95,
+// pink at 99, gold at 100. The number always goes with the colour.
+function pzTier(pct) {
+  return pct >= 100 ? "gold" : pct >= 99 ? "pink" : pct >= 95 ? "orange" : pct >= 75 ? "purple" : pct >= 50 ? "blue" : pct >= 25 ? "green" : "grey";
+}
 function parseEl(pct, what = "") {
   if (pct == null) return el("span", { class: "parse none", title: "Too few ranked kills of this class to compare", text: "—" });
-  const top = 100 - pct;
-  const k = top <= 1 ? "red" : top <= 5 ? "orange" : top <= 25 ? "gold" : top <= 50 ? "blue" : top <= 75 ? "green" : "iron";
-  return el("span", { class: "parse", title: `${what ? what + ": " : ""}better than ${pct}% of ranked kills by this class` }, [
-    GAME.ranks.has(k) ? gamePic("rank", k, "") : null, el("b", { text: String(pct) })]);
+  return el("span", { class: `parse pz-${pzTier(pct)}`, title: `${what ? what + ": " : ""}better than ${pct}% of ranked kills by this class` }, [
+    el("b", { text: String(pct) })]);
 }
 // where a replay took place: its own map, else the boss's home map (as the client does)
 function mapOf(map, npc) {
@@ -201,4 +231,11 @@ function withArt(node, npc, map) {
   const m = mapOf(map, npc);
   if (m) { node.classList.add("art"); node.style.setProperty("--art", `url("${m.src}")`); }
   return node;
+}
+
+// what the parse colours mean
+function pzLegend() {
+  const tiers = [["grey", "0–24"], ["green", "25–49"], ["blue", "50–74"], ["purple", "75–94"], ["orange", "95–98"], ["pink", "99"], ["gold", "100"]];
+  return el("div", { class: "pz-legend" }, [el("span", { text: "Parse colours:" }),
+    ...tiers.map(([t, r]) => el("span", { class: `parse pz-${t}` }, [el("b", { text: r })]))]);
 }

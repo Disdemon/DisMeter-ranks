@@ -43,7 +43,7 @@
     const board = el("div", { class: "fb-board" });
     const timers = el("div", {}, [el("div", { class: "fb-bar" }, [el("label", { class: "muted", text: "Server" }), pick, note]), board]);
     const petsBox = el("div", { hidden: "" });
-    const showPets = /^#\/field\/pet\//.test(location.hash);
+    const showPets = /^#\/field\/pets?(\/|$)/.test(location.hash);
     const tabs = el("div", { class: "tabs fb-tabs", role: "tablist" }, [
       el("button", { class: "tab", "data-t": "timers", role: "tab", text: "Boss timers" }),
       el("button", { class: "tab", "data-t": "pets", role: "tab", text: `Pets (${d.pets.length})` }),

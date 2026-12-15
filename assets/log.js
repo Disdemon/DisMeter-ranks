@@ -97,7 +97,8 @@
       DM.tile("Party HPS", short(tot[1] / secs)),
       DM.tile("Deaths", String(deaths.length)),
       DM.tile("Players", String(log.players.length)),
-      parsed ? DM.tile("Best parse", String(Math.max(...Object.values(log.parses).map((x) => x.all ?? -1)))) : null,
+      parsed ? (() => { const bp = Math.max(...Object.values(log.parses).map((x) => x.all ?? -1)), t = DM.tile("Best parse", bp < 0 ? "—" : String(bp));
+        if (bp >= 0) t.querySelector(".v").classList.add("pv", `pz-${pzTier(bp)}`); return t; })() : null,
     ]));
 
     // mode tabs drive the chart + table
