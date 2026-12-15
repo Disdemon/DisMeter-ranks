@@ -43,7 +43,7 @@
   }
   function whoEl(log, p, extra = "") {
     const w = who(log, p);
-    return el("span", { class: "who " + extra }, [
+    return el("span", { class: "who " + extra, style: ccStyle(CLASSES[w.cls]) || null }, [
       classBadge(CLASSES[w.cls], ABBR[w.cls]),
       el("span", { class: "nm" + (w.hidden ? " anon" : ""), text: w.name }),
       w.pl && w.pl.uploader ? el("span", { class: "up", title: "Uploaded this log", text: "uploader" }) : null,
@@ -76,7 +76,7 @@
 
     const kill = log.result === "kill";
     const when = new Date(log.start * 1000);
-    view.append(el("div", { class: "boss-head" }, [
+    view.append(withArt(el("div", { class: "boss-head" }, [
       bossPic(log.boss.npc, "head-pic"),
       el("div", {}, [
         el("h1", { text: log.boss.name }),
@@ -87,7 +87,7 @@
       el("span", { class: "spacer" }),
       log.replay ? el("a", { class: "cta small", href: `#/log/${id}/replay` }, [
         el("span", { class: "ic", text: "▶" }), el("b", { text: "Watch replay" })]) : null,
-    ]));
+    ]), log.boss.npc, log.map));
 
     const deaths = log.deaths || [];
     const tot = log.meter.total;
@@ -464,7 +464,7 @@
     rows.forEach((r, i) => {
       const last = mode === "done" ? pct(r.active, secs) : mode === "healing"
         ? pct(r.overheal, r.amount + r.overheal) : num(r.hits);
-      const row = el("button", { class: "mt-row" + (open === r.p ? " open" : ""), "aria-expanded": String(open === r.p),
+      const row = el("button", { class: "mt-row" + (open === r.p ? " open" : ""), "aria-expanded": String(open === r.p), style: ccStyle(CLASSES[who(log, r.p).cls]) || null,
         onclick: () => toggle(r.p) }, [
         el("span", { class: "r", text: String(i + 1) }),
         pz ? el("span", { class: "pz" }, [parseEl((log.parses[r.p] || {}).all, who(log, r.p).name)]) : null,
@@ -1791,5 +1791,5 @@
     if (!q) input.focus();
   }
 
-  window.DMLog = { viewLog, viewReplay, viewCharacter, viewSearch, viewLegion, viewCompare, logsPanel, charHref, legionHref };
+  window.DMLog = { viewLog, viewReplay, viewCharacter, viewSearch, viewLegion, viewCompare, logsPanel, charHref, legionHref, resText };
 })();

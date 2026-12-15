@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DisMeter — Aion 2 rankings, boss mechanics & replays</title>
 <!-- <meta name="dm-api" content="https://your-dismeter-server/"> : read combat logs from the server -->
+<link rel="preload" href="assets/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="dm-data" content=".">
 <meta name="dm-api" content="https://aion-2-ranks-ofbip7-5ec9cb-159-195-13-21.sslip.io/">
 <link rel="stylesheet" href="assets/style.css">
@@ -12,23 +13,27 @@
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#/" aria-label="DisMeter home"><span class="dot"></span>DisMeter</a>
+    <a class="brand" href="#/" aria-label="DisMeter home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 27 9v14L16 30 5 23V9z" class="m1"/><path d="M16 7v18M11 12v10M21 12v10" class="m2"/><circle cx="16" cy="7" r="2.2" class="m3"/></svg>
+      <span>Dis<b>Meter</b></span>
+    </a>
     <nav class="top-nav" id="nav">
-      <a href="#/bosses" data-match="/bosses /boss/ /log/ /compare/">Bosses</a>
-      <a href="#/rankings" data-match="/rankings /character/ /legion/ /search">Rankings</a>
-      <a href="#/field" data-match="/field">Field bosses</a>
-      <a href="#/market" data-match="/market">Market</a>
+      <a href="#/rankings" data-match="/rankings /boss/ /character/ /legion/ /search">Rankings</a>
+      <a href="#/bosses" data-match="/bosses /log/ /compare/">Logs</a>
+      <a href="#/field" data-match="/field">Timers</a>
+      <a href="#/market" data-match="/market">Black Market</a>
     </nav>
+    <a class="next-up" id="nextup" href="#/field" hidden></a>
     <span class="spacer"></span>
-    <form class="find" id="find" role="search"><input type="search" placeholder="Find a player" aria-label="Find a character" autocomplete="off" spellcheck="false"></form>
-    <button class="theme-btn" id="theme">◐ Theme</button>
+    <form class="find" id="find" role="search"><input type="search" placeholder="Find a character or legion" aria-label="Find a character or legion" autocomplete="off" spellcheck="false"></form>
+    <button class="theme-btn" id="theme" aria-label="Light or dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/></svg></button>
   </div>
 </header>
 <main>
   <div class="wrap" id="view" aria-live="polite"></div>
 </main>
 <footer class="legal">
-  <div class="wrap">DisMeter is an unofficial site, not affiliated with or endorsed by NCSOFT. Aion 2 and all related assets are trademarks of NCSOFT Corporation.</div>
+  <div class="wrap"><span class="f-brand">DisMeter</span> rankings, combat logs and timers from DisMeter players' games. DisMeter is an unofficial site, not affiliated with or endorsed by NCSOFT. Aion 2 and all related assets are trademarks of NCSOFT Corporation.</div>
 </footer>
 <div class="tip" id="tip"></div>
 <script src="assets/common.js"></script>

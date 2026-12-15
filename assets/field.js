@@ -40,9 +40,21 @@
     ]);
     pick.value = String(server);
     const note = el("span", { class: "muted fb-note" });
-    view.append(el("div", { class: "fb-bar" }, [el("label", { class: "muted", text: "Server" }), pick, note]));
     const board = el("div", { class: "fb-board" });
-    view.append(board);
+    const timers = el("div", {}, [el("div", { class: "fb-bar" }, [el("label", { class: "muted", text: "Server" }), pick, note]), board]);
+    const petsBox = el("div", { hidden: "" });
+    const showPets = /^#\/field\/pet\//.test(location.hash);
+    const tabs = el("div", { class: "tabs fb-tabs", role: "tablist" }, [
+      el("button", { class: "tab", "data-t": "timers", role: "tab", text: "Boss timers" }),
+      el("button", { class: "tab", "data-t": "pets", role: "tab", text: `Pets (${d.pets.length})` }),
+    ]);
+    function pickTab(t) {
+      for (const b of tabs.children) { b.classList.toggle("on", b.dataset.t === t); b.setAttribute("aria-selected", String(b.dataset.t === t)); }
+      timers.hidden = t !== "timers"; petsBox.hidden = t !== "pets";
+    }
+    tabs.addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) pickTab(b.dataset.t); });
+    view.append(tabs, timers, petsBox);
+    pickTab(showPets ? "pets" : "timers");
 
     // -- live state
     let feed = null, skew = 0, timer = 0, asked = 0;
@@ -117,11 +129,12 @@
       if (Date.now() - asked > ASK_EVERY * 1000) { ask(); return; }
       for (const c of cells) c.st.replaceChildren(...status(said(c.b[0])).kids);
     }
-    pick.addEventListener("change", () => { server = +pick.value; localStorage.setItem(SERVER_KEY, server); feed = null; ask(); });
+    pick.addEventListener("change", () => { server = +pick.value; localStorage.setItem(SERVER_KEY, server); feed = null; sumP = null; ask();
+      dispatchEvent(new Event("dm-field-server")); });
     await ask();
     timer = setInterval(tick, 1000);
 
-    view.append(petsPanel(d, pets));
+    petsBox.append(petsPanel(d, pets));
   }
 
   // -- the pets: every one, where it's found, by kind
@@ -157,7 +170,7 @@
     let wait = 0;
     input.addEventListener("input", () => { clearTimeout(wait); wait = setTimeout(() => { find = input.value.trim(); show(); }, 150); });
     show();
-    const panel = el("section", { class: "panel", style: "margin-top:18px" }, [
+    const panel = el("section", { class: "panel" }, [
       el("div", { class: "hd" }, [el("span", { text: "Pets" }), count]),
       el("div", { class: "bd" }, [el("div", { class: "pet-bar" }, [input, chips]), grid]),
     ]);
@@ -165,5 +178,37 @@
     return panel;
   }
 
-  window.DMField = { viewField };
+  // -- what's up and what's next on the remembered server, for the home page and the header's pill.
+  // One ask a minute however many places want it.
+  let sumAt = 0, sumP = null;
+  function summary() {
+    if (sumP && Date.now() - sumAt < ASK_EVERY * 1000) return sumP;
+    sumAt = Date.now();
+    return (sumP = (async () => {
+      const d = await loadField();
+      if (!d) return null;
+      const names = new Map(d.servers);
+      let server = +localStorage.getItem(SERVER_KEY) || 0;
+      if (!names.has(server)) server = d.servers[0] ? d.servers[0][0] : 1001;
+      const out = { server, name: names.get(server) || `Server ${server}`, rows: [], live: false };
+      const f = await apiJSON(`v1/field/${server}.json`).catch(() => null);
+      if (!f || f.server !== server || !Array.isArray(f.bosses)) return out;
+      out.live = true;
+      const skew = Date.now() - f.now, now = Date.now();
+      const of = new Map(d.bosses.map((b) => [b[0], b]));
+      const pets = new Map(d.pets.map((p) => [p[0], p]));
+      for (const r of f.bosses) {
+        const b = of.get(r[0]);
+        if (!b) continue;
+        const t = { up: !!r[1], at: r[2] + skew, seen: r[3] + skew, players: r[4] };
+        if (t.up ? now - t.seen > GONE * 1000 : t.at <= now) continue;  // gone quiet, or late: not worth a line here
+        const pet = b[4] && pets.get(b[4]);
+        out.rows.push({ ...t, code: b[0], npc: b[1], name: b[3], where: d.maps[b[2]] || "", pet: pet ? pet[1] : "" });
+      }
+      out.rows.sort((a, c) => (c.up - a.up) || (a.up ? c.at - a.at : a.at - c.at));
+      return out;
+    })());
+  }
+
+  window.DMField = { viewField, summary, ago, left, at };
 })();

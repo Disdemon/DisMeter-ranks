@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Boss mechanics — DisMeter</title>
+<link rel="preload" href="assets/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="dm-data" content=".">
 <meta name="dm-api" content="https://aion-2-ranks-ofbip7-5ec9cb-159-195-13-21.sslip.io/">
 <link rel="stylesheet" href="assets/style.css">
@@ -11,25 +12,28 @@
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="index.html#/" aria-label="DisMeter home"><span class="dot"></span>DisMeter</a>
+    <a class="brand" href="index.html#/" aria-label="DisMeter home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 27 9v14L16 30 5 23V9z" class="m1"/><path d="M16 7v18M11 12v10M21 12v10" class="m2"/><circle cx="16" cy="7" r="2.2" class="m3"/></svg>
+      <span>Dis<b>Meter</b></span>
+    </a>
     <nav class="top-nav">
-      <a href="index.html#/bosses" class="on">Bosses</a>
-      <a href="index.html#/rankings">Rankings</a>
-      <a href="index.html#/field">Field bosses</a>
-      <a href="index.html#/market">Market</a>
+      <a href="index.html#/rankings" class="on">Rankings</a>
+      <a href="index.html#/bosses" data-match="/bosses /log/ /compare/">Logs</a>
+      <a href="index.html#/field" data-match="/field">Timers</a>
+      <a href="index.html#/market" data-match="/market">Black Market</a>
     </nav>
     <span class="spacer"></span>
-    <button class="theme-btn" id="theme">◐ Theme</button>
+    <button class="theme-btn" id="theme" aria-label="Light or dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/></svg></button>
   </div>
 </header>
 <main>
   <div class="wrap">
-    <div class="crumbs"><a href="index.html#/bosses">Bosses</a> › <a id="crumb-link" href="#">…</a> › <span>Replay</span></div>
+    <div class="crumbs"><a href="index.html#/rankings">Rankings</a> › <a id="crumb-link" href="#">…</a> › <span>Replay</span></div>
     <div id="app"></div>
   </div>
 </main>
 <footer class="legal">
-  <div class="wrap">DisMeter is an unofficial site, not affiliated with or endorsed by NCSOFT. Aion 2 and all related assets are trademarks of NCSOFT Corporation.</div>
+  <div class="wrap"><span class="f-brand">DisMeter</span> rankings, combat logs and timers from DisMeter players' games. DisMeter is an unofficial site, not affiliated with or endorsed by NCSOFT. Aion 2 and all related assets are trademarks of NCSOFT Corporation.</div>
 </footer>
 <div class="tip" id="tip"></div>
 <script src="assets/common.js"></script>

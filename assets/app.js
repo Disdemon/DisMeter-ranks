@@ -38,8 +38,9 @@
     host.replaceChildren(view);
     try {
       await loadGameArt();  // which game pictures exist (fetched once)
-      const head = p[0] || "bosses";
-      if (head === "bosses") await viewBosses(view);
+      const head = p[0] || "home";
+      if (head === "home") await viewHome(view);
+      else if (head === "bosses") await viewBosses(view);
       else if (head === "rankings") await viewRankings(view);
       else if (head === "boss") await viewBoss(view, p[1]);
       else if (head === "log" && p[2] === "replay") await DMLog.viewReplay(p[1], DM, p[3]);
@@ -57,13 +58,198 @@
     scrollTo(0, 0);
   }
 
+
+  // -- home: the hub for the three things the site is (rankings, combat logs, field timers) ---------
+  async function viewHome(view) {
+    const all = await bossIndex();
+    const ranked = all.filter((b) => b.ranked);
+    const [docs, recent, stars] = await Promise.all([
+      Promise.all(ranked.map((b) => getJSON(`ranks/${b.npc}.json.gz`).catch(() => null))),
+      apiJSON("v1/logs/recent.json").catch(() => ({ logs: [] })),
+      getJSON("allstars.json.gz").catch(() => null),
+    ]);
+    const logs = recent.logs || [];
+    const kills = ranked.reduce((n, b) => n + (b.fights || 0), 0);
+
+    // the hero: the busiest boss's arena behind a search for any character or legion
+    const art = ranked.map((b) => mapOf(null, b.npc)).find(Boolean) || mapOf(1010);
+    const box = el("input", { type: "search", placeholder: "Search a character or legion…", "aria-label": "Find a character or legion",
+      autocomplete: "off", spellcheck: "false" });
+    const form = el("form", { class: "hero-find", role: "search" }, [box, el("button", { class: "btn primary", type: "submit", text: "Search" })]);
+    form.addEventListener("submit", (e) => { e.preventDefault(); const q = box.value.trim(); if (q) location.hash = `#/search/${encodeURIComponent(q)}`; });
+    const stat = (v, k) => el("div", { class: "hs" }, [el("b", { text: v }), el("span", { text: k })]);
+    // the busiest boss and who holds it, on the hero's right
+    let feat = null;
+    if (ranked[0] && docs[0]) {
+      let best = null, bc = "";
+      for (const [c, list] of Object.entries(docs[0].top || {})) for (const r of list) if (r.name && (!best || r.dps > best.dps)) { best = r; bc = c; }
+      const b = ranked[0];
+      feat = el("a", { class: "feat", href: `#/boss/${b.npc}` }, [
+        el("span", { class: "feat-k", text: "Most ranked boss" }),
+        bossPic(b.npc, "feat-pic"),
+        el("b", { class: "feat-nm", text: b.name || docs[0].name || `Boss ${b.npc}` }),
+        el("span", { class: "feat-m", text: `${num(b.fights)} kills · fastest ${mmss(b.fastest)}` }),
+        best ? el("span", { class: "feat-top", style: ccStyle(CLS[bc] || bc) || null }, [classBadge(CLS[bc] || bc, INITIAL[bc]),
+          el("span", { class: "nm", text: best.name }), el("span", { class: "muted", text: `${num(best.dps)} dps` })]) : null,
+      ]);
+    }
+    view.append(el("section", { class: "hero" }, [
+      art ? el("img", { class: "hero-art", src: art.src, alt: "", decoding: "async" }) : null,
+      feat,
+      el("div", { class: "hero-in" }, [
+        el("div", { class: "eyebrow", text: "Aion 2 · from DisMeter players' games" }),
+        el("h1", { text: "Rankings, combat logs and field boss timers" }),
+        el("p", { class: "lead", text: "See how your run ranks against every class, replay a pull hit by hit, and know when the open world's bosses are back." }),
+        form,
+        el("div", { class: "hero-stats" }, [
+          stat(num(kills), "ranked kills"), stat(num(ranked.length), "ranked bosses"),
+          stat(num(logs.length), "recent logs"), stat(num(stars ? (stars.all || []).length : 0), "all stars"),
+        ]),
+      ]),
+    ]));
+
+    // the three doors
+    const door = (href, ic, t, d) => el("a", { class: "door", href }, [el("span", { class: "door-ic", "aria-hidden": "true", html: ic }),
+      el("span", { class: "door-tx" }, [el("b", { text: t }), el("span", { text: d })]), el("span", { class: "door-go", "aria-hidden": "true", text: "›" })]);
+    view.append(el("div", { class: "doors" }, [
+      door("#/rankings", ICON.trophy, "Rankings", "Parses by class and combat power, the fastest kills and all stars."),
+      door("#/bosses", ICON.log, "Combat logs", "Every pull uploaded: damage, healing, deaths, casts and the full replay."),
+      door("#/field", ICON.clock, "Field timers", "Which field bosses are up on your server and when the rest are back."),
+    ]));
+
+    // left: top of each boss and the latest logs; right: live timers and all stars
+    const main = el("div", { class: "home-main" }), side = el("div", { class: "home-side" });
+    view.append(el("div", { class: "home" }, [main, side]));
+    main.append(topPanel(ranked, docs));
+    main.append(latestPanel(logs));
+    side.append(timersPanel());
+    if (stars) side.append(starsTeaser(stars));
+
+    if (ranked.length) {
+      view.append(el("div", { class: "sec-hd" }, [el("h2", { text: "Ranked bosses" }), el("a", { href: "#/rankings", text: "All rankings ›" })]));
+      view.append(el("div", { class: "boss-cards" }, ranked.slice(0, 8).map((b) => bossCard({ ...b, name: b.name || `Boss ${b.npc}` }))));
+    }
+  }
+
+  const ICON = {
+    trophy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8M9.5 17h5"/></svg>',
+    log: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M4 19h16"/><path d="M7 15l4-5 3 3 5-6"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg>',
+  };
+
+  // the best run of each ranked boss, whoever's class
+  function topPanel(ranked, docs) {
+    const rows = [];
+    ranked.forEach((b, i) => {
+      const d = docs[i];
+      if (!d || !d.top) return;
+      let best = null, bc = "";
+      for (const [c, list] of Object.entries(d.top)) for (const r of list) if (r.name && (!best || r.dps > best.dps)) { best = r; bc = c; }
+      if (best) rows.push({ b: { ...b, name: b.name || d.name || `Boss ${b.npc}` }, r: best, cls: bc });
+    });
+    const body = rows.length ? rows.map(({ b, r, cls }) => el("div", { class: "tp", style: ccStyle(CLS[cls] || cls) || null }, [
+      el("a", { class: "tp-boss", href: `#/boss/${b.npc}` }, [bossPic(b.npc, "tp-pic") || el("span", { class: "bpic tp-pic none" }), el("span", { text: b.name })]),
+      el("a", { class: "tp-who", href: DMLog.charHref(r.server, r.name) }, [classBadge(CLS[cls] || cls, INITIAL[cls]), el("span", { class: "nm", text: r.name })]),
+      el("span", { class: "tp-dps" }, [el("b", { text: num(r.dps) }), el("span", { class: "faint", text: " dps" })]),
+      el("span", { class: "tp-when", text: r.when || "" }),
+    ])) : [el("p", { class: "muted", text: "No ranked kills yet." })];
+    return el("section", { class: "panel" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Top damage on each boss" }), el("a", { class: "sub", href: "#/rankings", text: "Rankings ›" })]),
+      el("div", { class: "bd tp-list" }, body)]);
+  }
+
+  // the latest logs as cards
+  function latestPanel(logs) {
+    const cards = logs.slice(0, 6).map((l) => {
+      const kill = l.result === "kill";
+      return el("a", { class: "lc", href: `#/log/${l.id}` }, [
+        bossPic(l.boss.npc, "lc-pic") || el("span", { class: "bpic lc-pic none" }),
+        el("div", { class: "lc-tx" }, [
+          el("b", { text: l.boss.name }),
+          el("span", { class: "lc-meta" }, [el("span", { class: "res " + (kill ? "ok" : "bad"), text: DMLog.resText(l) }),
+            el("span", { text: mmss(l.secs) }), l.replay ? el("span", { class: "lc-rp", text: "▶ Replay" }) : null]),
+          el("span", { class: "lc-when", text: `${new Date(l.start * 1000).toLocaleDateString()} · ${l.players} players` }),
+        ]),
+      ]);
+    });
+    return el("section", { class: "panel", style: "margin-top:18px" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Latest combat logs" }), el("a", { class: "sub", href: "#/bosses", text: "All logs ›" })]),
+      el("div", { class: "bd" }, cards.length ? [el("div", { class: "lcs" }, cards)] : [el("p", { class: "muted", text: "No logs uploaded yet." })])]);
+  }
+
+  // the live field timers for the server you last picked
+  function timersPanel() {
+    const sub = el("a", { class: "sub", href: "#/field", text: "All timers ›" });
+    const body = el("div", { class: "bd tm-list" }, [el("p", { class: "muted", text: "Asking the server…" })]);
+    const head = el("p", { class: "tm-head muted" });
+    const panel = el("section", { class: "panel tm" }, [el("div", { class: "hd" }, [el("span", { text: "Field bosses" }), sub]), head, body]);
+    let rows = [], timer = 0;
+    function draw() {
+      if (!panel.isConnected && timer) { clearInterval(timer); return; }
+      const now = Date.now();
+      const up = rows.filter((r) => r.up), due = rows.filter((r) => !r.up && r.at > now);
+      const shown = [...up.slice(0, due.length ? 3 : 7), ...due.slice(0, 7 - Math.min(up.length, due.length ? 3 : 7))];
+      head.textContent = up.length ? `${up.length} up now${up.length > 3 && due.length ? `, ${up.length - 3} more on the timers page` : ""}` : "";
+      body.replaceChildren(...(shown.length ? shown.map((r) => el("a", { class: "tm-row", href: "#/field" }, [
+        bossPic(r.npc, "tm-pic") || el("span", { class: "bpic tm-pic none" }),
+        el("span", { class: "tm-nm" }, [el("b", { text: r.name }), el("span", { class: "faint", text: r.where })]),
+        r.up ? el("span", { class: "fb-st up" }, [el("span", { class: "dot", "aria-hidden": "true", text: "●" }), "Up"])
+          : el("span", { class: "fb-st due" }, [el("span", { class: "dot", "aria-hidden": "true", text: "◷" }), DMField.left((r.at - now) / 1000)]),
+      ])) : [el("p", { class: "muted", text: "No live times for this server yet: they come from DisMeter players out in the field." })]));
+    }
+    DMField.summary().then((s) => {
+      if (!s) { body.replaceChildren(el("p", { class: "muted", text: "Field bosses aren't on this site." })); return; }
+      sub.textContent = `${s.name} ›`;
+      rows = s.rows; draw();
+      timer = setInterval(draw, 1000);
+    });
+    return panel;
+  }
+
+  function starsTeaser(doc) {
+    const top = (doc.all || []).slice(0, 5);
+    return el("section", { class: "panel", style: "margin-top:18px" }, [
+      el("div", { class: "hd" }, [el("span", { text: "All stars" }), el("a", { class: "sub", href: "#/rankings", text: "Top 100 ›" })]),
+      el("div", { class: "bd" }, top.map((r, i) => el("a", { class: "st5", href: DMLog.charHref(r.server, r.name), style: ccStyle(CLS[r.cls] || r.cls) || null }, [
+        el("span", { class: "rank" }, [rankPic(i + 1, (doc.all || []).length)]),
+        classBadge(CLS[r.cls] || r.cls, INITIAL[r.cls]),
+        el("span", { class: "nm", text: r.name }),
+        el("b", { class: "n", text: r.points.toFixed(1) }),
+      ])))]);
+  }
+
+  // the header's pill: what's up, or the next due, on your server; ticks every second
+  let pillTimer = 0;
+  async function nextUp() {
+    const pill = document.getElementById("nextup");
+    if (!pill || !window.DMField) return;
+    clearInterval(pillTimer);
+    const s = await DMField.summary().catch(() => null);
+    if (!s || !s.rows.length) { pill.hidden = true; return; }
+    const draw = () => {
+      const now = Date.now();
+      const up = s.rows.filter((r) => r.up), due = s.rows.filter((r) => !r.up && r.at > now);
+      if (!up.length && !due.length) { pill.hidden = true; return; }
+      pill.hidden = false;
+      pill.title = `Field bosses on ${s.name}`;
+      pill.replaceChildren(el("span", { class: "pulse" + (up.length ? "" : " due"), "aria-hidden": "true" }),
+        up.length ? el("span", {}, [el("b", { text: `${up.length} up` }), due.length ? ` · next ${due[0].name} ${DMField.left((due[0].at - now) / 1000)}` : ""])
+          : el("span", {}, [`Next: ${due[0].name} `, el("b", { text: DMField.left((due[0].at - now) / 1000) })]));
+    };
+    draw();
+    pillTimer = setInterval(draw, 1000);
+  }
+  addEventListener("dm-field-server", nextUp);
+  setInterval(nextUp, 60000);
+
   // -- bosses grid ---------------------------------------------------------------------
   async function viewBosses(view) {
     view.append(
-      el("h1", { text: "Bosses" }),
-      el("p", { class: "lead", text: "Every dungeon boss DisMeter has learned from real pulls — "
+      el("h1", { text: "Combat logs" }),
+      el("p", { class: "lead", text: "Every pull DisMeter players uploaded, and every dungeon boss learned from them: "
         + "its cast timeline, what kills groups, and how your run ranks." }),
     );
+    view.append(await DMLog.logsPanel("v1/logs/recent.json", "Recent logs"));
     const all = await bossIndex();
     const named = all.filter((b) => b.name);
     if (!named.length) view.append(el("p", { class: "muted", text: "No bosses yet." }));
@@ -81,13 +267,12 @@
     const unnamed = all.length - named.length;
     if (unnamed) view.append(el("p", { class: "note", text: `${unnamed} more boss${unnamed > 1 ? "es" : ""} with shared `
       + "pulls but no name yet: they get one when the boss guide or a ranked kill names them." }));
-    view.append(await DMLog.logsPanel("v1/logs/recent.json", "Recent logs"));
   }
 
   function bossCard(b) {
     const tier = (b.where || "").split(",").slice(1).join(",").trim();
     const pic = bossPic(b.npc, "bc-pic");
-    return el("a", { class: "bcard" + (pic ? " has-pic" : ""), href: `#/boss/${b.npc}` }, [
+    return withArt(el("a", { class: "bcard" + (pic ? " has-pic" : ""), href: `#/boss/${b.npc}` }, [
       pic,
       el("div", { class: "bc-text" }, [
       el("h3", { text: b.name }),
@@ -99,7 +284,7 @@
         b.pulled && b.guide ? el("span", { text: "▶ Mechanics" }) : null,
       ]),
       ]),
-    ]);
+    ]), b.npc);
   }
 
   // -- rankings landing ----------------------------------------------------------------
@@ -135,7 +320,7 @@
           ...bosses.map((b) => el("span", { class: "n as-b", title: doc.bosses[b] }, [bossPic(b, "as-pic")]))]),
         ...rows.slice(0, shown).map((r, i) => el("div", { class: "as-row", style: `grid-template-columns:${cols}` }, [
           el("span", { class: "rank" }, [rankPic(i + 1, rows.length)]),
-          el("a", { class: "as-who", href: DMLog.charHref(r.server, r.name) }, [classBadge(CLS[r.cls] || r.cls, INITIAL[r.cls]),
+          el("a", { class: "as-who", href: DMLog.charHref(r.server, r.name), style: ccStyle(CLS[r.cls] || r.cls) || null }, [classBadge(CLS[r.cls] || r.cls, INITIAL[r.cls]),
             el("span", { class: "nm", text: r.name }), el("span", { class: "muted", text: `· ${r.server}` })]),
           el("span", { class: "n b", text: r.points.toFixed(1) }),
           ...bosses.map((b) => el("span", { class: "n" }, [r.bosses[b] != null ? parseEl(Math.floor(r.bosses[b]), doc.bosses[b]) : el("span", { class: "faint", text: "—" })]))])),
@@ -158,7 +343,7 @@
     const where = doc && doc.where;
 
     view.append(el("div", { class: "crumbs" }, [
-      el("a", { href: "#/bosses", text: "Bosses" }), document.createTextNode(" › "),
+      el("a", { href: "#/rankings", text: "Rankings" }), document.createTextNode(" › "),
       el("span", { text: name }),
     ]));
 
@@ -166,6 +351,7 @@
       bossPic(npc, "head-pic"),
       el("div", {}, [el("h1", { text: name }), where ? el("div", { class: "where", text: where }) : null]),
     ]);
+    withArt(head, npc);
     if (entry.enrage) head.append(el("span", { class: "badge enrage", text: `⏱ Enrage ${mmss(entry.enrage)}` }));
     view.append(head);
 
@@ -308,7 +494,7 @@
 
     // top players — horizontal magnitude bars, one accent hue, value direct-labelled
     const max = rows.length ? rows[0].dps : 1;
-    const list = el("div", { class: "lb" });
+    const list = el("div", { class: "lb", style: ccStyle(CLS[cls] || cls) || null });
     rows.forEach((r, i) => {
       list.append(el(r.log ? "a" : "div", { class: "lb-row" + (r.log ? " linked" : ""),
         href: r.log ? `#/log/${r.log}` : null, title: r.log ? "Open this run's combat log" : null }, [
@@ -431,6 +617,6 @@
   });
 
   addEventListener("hashchange", render);
-  if (!location.hash) location.replace("#/bosses");  // a hashchange: that renders
-  else render();
+  render();
+  nextUp();
 })();

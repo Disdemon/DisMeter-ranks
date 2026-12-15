@@ -187,9 +187,18 @@ function skillPic(id, keepRoom = true) {  // icons are per skill family: the id 
   return keepRoom ? el("span", { class: "spic none", "aria-hidden": "true" }) : null;  // the names still line up
 }
 // A class badge: the emblem when there is one, else two letters. The class's name is its label either way.
+// A class's colour (WCL-style), as a --cc custom property for whatever holds its name or bar.
+const ccStyle = (name) => name && /^[A-Za-z]+$/.test(name) ? `--cc:var(--c-${name})` : "";
 function classBadge(name, letters, extra = "") {
   const pic = GAME.classes.has(name);
   return el("span", { class: `ci${pic ? " pic" : ""}${extra ? " " + extra : ""}`, title: name || "", role: "img",
-    "aria-label": name || "Unknown class" }, pic
+    "aria-label": name || "Unknown class", style: ccStyle(name) || null }, pic
     ? [el("img", { src: `assets/game/class/${name}.webp`, alt: "", decoding: "async" })] : [letters || "?"]);
+}
+
+// a boss's arena behind a header or a card (the class "art" and --art: style.css draws it under a fade)
+function withArt(node, npc, map) {
+  const m = mapOf(map, npc);
+  if (m) { node.classList.add("art"); node.style.setProperty("--art", `url("${m.src}")`); }
+  return node;
 }
