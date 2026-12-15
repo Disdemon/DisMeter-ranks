@@ -1228,3 +1228,15 @@ a.rec-who:hover { text-decoration: none; } a.rec-who:hover .nm { text-decoration
 .grade.g-A { color: var(--ink); border-color: color-mix(in oklab, var(--ink) 45%, var(--line)); }
 .grade.g-D { color: var(--faint); border-style: dashed; }
 .tab .tr { font-size: 9px; margin-left: 2px; } .tab .tr.up { color: var(--up); } .tab .tr.down { color: var(--deadly); }
+
+/* boss resistance (pooled from logs) */
+.rs { grid-column: 1; grid-row: 2; margin-top: 4px; } .ps-grid > .ps-cls { grid-column: 2; grid-row: 1 / span 2; }
+@media (max-width: 860px) { .rs, .ps-grid > .ps-cls { grid-column: auto; grid-row: auto; } }
+.rs h4 { margin: 0 0 6px; }
+.rs-row { display: grid; grid-template-columns: 96px auto 44px 1fr; gap: 10px; align-items: baseline; padding: 4px 0; font-size: 13px;
+  border-bottom: 1px solid color-mix(in oklab, var(--line) 55%, transparent); }
+.rs-k { color: var(--muted); } .rs-v { font-weight: 700; font-variant-numeric: tabular-nums; } .rs-v.none { color: var(--faint); font-weight: 500; }
+.rs-m { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; } .rs-d { color: var(--faint); font-size: 12px; text-align: right; }
+.rs .note { margin: 6px 0 0; }
+@media (max-width: 560px) { .rs-row { grid-template-columns: 90px auto 1fr; } .rs-d { display: none; } }
+@media (max-width: 560px) { .ps-tiles { gap: 8px; } .ps-tiles .tile { padding: 10px 11px; } .ps-tiles .tile .v { font-size: 16px; } }

@@ -419,6 +419,7 @@
           tile("Median kill", st.median ? mmss(st.median) : "—"),
           tile("First kill", st.first ? new Date(st.first * 1000).toLocaleDateString() : "—"),
         ]),
+        resistBlock(st.resist),
         cls.length ? el("div", { class: "ps-cls" }, [el("h4", { text: "In the kills" }), ...cls.map(([c, n]) =>
           el("div", { class: "ps-row", style: ccStyle(CLS[c] || c) || null }, [
             el("span", { class: "cp-cls" }, [classBadge(CLS[c] || c, INITIAL[c]), el("span", { class: "nm", text: CLS[c] || c })]),
@@ -428,6 +429,26 @@
     ]);
   }
 
+
+  // The boss's resistance to strong and perfect hits, as NotMeter estimates it from one player's fight, but pooled
+  // over every log: the chance the game gave each hit against how often it came. The margin is 95%.
+  function resistBlock(r) {
+    if (!r) return null;
+    const one = (label, x) => {
+      if (!x) return null;
+      const sure = x.resisted > x.margin;
+      return el("div", { class: "rs-row" }, [
+        el("span", { class: "rs-k", text: label }),
+        el("span", { class: "rs-v" + (sure ? "" : " none"), text: sure ? `${x.resisted}% resisted` : "None measurable" }),
+        el("span", { class: "rs-m", text: `±${x.margin}` }),
+        el("span", { class: "rs-d", text: `${x.expected}% chance · ${x.seen}% landed` })]);
+    };
+    return el("div", { class: "rs" }, [
+      el("h4", { text: "Resistance" }),
+      one("Strong hits", r.strong), one("Perfect hits", r.perfect),
+      el("p", { class: "note", text: `From ${num(r.hits)} direct hits by the uploaders of ${num(r.logs)} logs: the chance the game gave each hit `
+        + "against how often it came. \"None measurable\" when the difference is within the margin of error (95%)." })]);
+  }
 
   // -- records (AionFlex's hall of champions, WCL's speed rankings): each boss's best of everything ----------
   // From the public logs (the server's /v1/records.json: fastest kill, party DPS, one player's DPS, the
