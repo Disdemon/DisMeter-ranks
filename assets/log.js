@@ -63,6 +63,7 @@
   let shell = null;  // the app's DM, for helpers drawn outside viewLog (tooltips)
   async function viewLog(id, DM) {
     DMtip = { show: DM.showTip, hide: DM.hideTip };
+    auraF.by = auraF.on = -1;  // a new report starts unfiltered
     shell = DM;
     const { view } = DM;
     if (!/^[0-9a-f]{12}$/.test(id || "")) throw new Error("not a log id");
@@ -438,6 +439,16 @@
     grid.append(svgEl("line", { x1: padL, y1: hy0 + HH, x2: W - padR, y2: hy0 + HH }));
     const hl = svgEl("text", { x: padL - 8, y: hy0 + HH / 2 + 4, "text-anchor": "end" }); hl.textContent = "Boss HP"; ax.append(hl);
     svg.append(grid, ax);
+    // downtime (WCL's grey bands): 3 s or more in which the party did no damage at all, so the boss was away,
+    // untargetable or between phases; shown on every graph, from the damage curve
+    const dmg = m.curve.done || [], down = [];
+    for (let i = 0, st = -1; i <= dmg.length; i++) {
+      if (i < dmg.length && !(dmg[i] > 0)) { if (st < 0) st = i; continue; }
+      if (st >= 0 && (i - st) * step >= 3 && st > 0) down.push([st * step, i * step]);
+      st = -1;
+    }
+    for (const [a, b] of down) { const r = svgEl("rect", { class: "dt-band", x: X(a), y: padT, width: Math.max(1, X(b) - X(a)), height: hy0 + HH - padT });
+      r.append(Object.assign(svgEl("title"), { textContent: `Downtime ${mmss(a)}–${mmss(b)}: no damage on anything for ${Math.round(b - a)} s` })); svg.append(r); }
 
     let d = "";
     smooth.forEach((v, i) => { d += `${i ? " L" : "M"} ${X(i * step).toFixed(1)} ${Y(v).toFixed(1)}`; });
@@ -1138,7 +1149,7 @@
     const followBtn = el("button", { class: "btn sm", "aria-pressed": "false", title: "Keep the selected one in the middle", text: "Follow" });
     const fitBtn = el("button", { class: "btn sm", title: "Back to where the fight is (wheel out for the whole room)", text: "Fit" });
     const atLink = el("a", { class: "btn sm", title: "The report's events around this moment", text: "Events here ›" });
-    const layerBox = el("div", { class: "seg rp-layers", role: "group", "aria-label": "Show on the map" }, [["names", "Names"], ["trails", "Trails"], ["effects", "Mechanics"], ["debuffs", "Debuffs"]].map(([k, label]) =>
+    const layerBox = el("div", { class: "seg rp-layers", role: "group", "aria-label": "Show on the map" }, [["names", "Names"], ["trails", "Trails"], ["effects", "Mechanics"], ["debuffs", "Debuffs"], ["facing", "Facing"]].map(([k, label]) =>
       el("button", { class: "seg-b on", "aria-pressed": "true", text: label, onclick: (e) => { layers[k] = !layers[k]; e.currentTarget.classList.toggle("on", layers[k]);
         e.currentTarget.setAttribute("aria-pressed", String(layers[k])); if (!playing) frame(performance.now()); } })));
     const jumps = el("div", { class: "rp-jumps" }, [
@@ -1257,7 +1268,25 @@
       if (!pics.has(fam)) { const im = new Image(); im.decoding = "async"; im.src = `assets/game/skill/${fam}.webp`; im.onload = () => { if (!playing) frame(performance.now()); }; pics.set(fam, im); }
       const im = pics.get(fam); return im.complete && im.naturalWidth ? im : null;
     };
-    const layers = { names: true, trails: true, effects: true, debuffs: true };
+    const layers = { names: true, trails: true, effects: true, debuffs: true, facing: true };
+    // which way a unit faces, in screen radians: the boss from the aim of its last cast (the capture keeps a yaw on each),
+    // a player from where they were heading (the capture has no yaw for them, so standing still shows none)
+    function facing(k, t) {
+      const u = U[k];
+      if (u.kind === 2) {
+        for (let i = bs(M.t, t); i >= 0 && M.t[i] > t - 12; i--) if (M.who[i] === k && M.kind[i] !== 0 && M.yaw[i]) {
+          const a = (M.yaw[i] * Math.PI) / 180; return Math.atan2(sy(Math.sin(a)) - sy(0), sx(Math.cos(a)) - sx(0)); }
+        const ai = bs(A.t, t), tg = ai >= 0 && A.at[ai] !== NOBODY ? U[A.at[ai]] : null;  // else: towards who it's after
+        const a0 = place(u, t), a1 = tg && place(tg, t);
+        return a0 && a1 ? Math.atan2(sy(a1[1]) - sy(a0[1]), sx(a1[0]) - sx(a0[0])) : null;
+      }
+      const p1 = place(u, t), p0 = place(u, Math.max(u.from, t - .6));
+      if (!p1 || !p0 || Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < .4) return null;
+      return Math.atan2(sy(p1[1]) - sy(p0[1]), sx(p1[0]) - sx(p0[0]));
+    }
+    const wedge = (g, x, y, ang, r, size, color) => {
+      g.save(); g.translate(x, y); g.rotate(ang); g.beginPath(); g.moveTo(r + size, 0); g.lineTo(r, -size * .8); g.lineTo(r, size * .8); g.closePath();
+      g.fillStyle = color; g.fill(); g.restore(); };
     const deaths = log.deaths || [];
     const party = U.map((u, k) => ({ u, k })).filter((x) => x.u.kind === 0);
     const others = U.map((u, k) => ({ u, k })).filter((x) => x.u.kind === 1 || x.u.kind === 3 || x.u.kind === 5);  // foes, adds, the boss's objects
@@ -1462,6 +1491,7 @@
           g.lineWidth = 3.5; g.strokeStyle = "rgba(0,0,0,.45)"; g.beginPath(); g.arc(x, y, R + 5, 0, Math.PI * 2); g.stroke();
           g.strokeStyle = C.hp; g.beginPath(); g.arc(x, y, R + 5, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * hpv) / 1000); g.stroke();
         }
+        if (layers.facing) { const fa = facing(boss, t); if (fa != null) wedge(g, x, y, fa, R + 11, 10, C.deadly); }
         const cst = castNow();
         if (cst) { g.lineWidth = 3; g.strokeStyle = cst.big ? C.deadly : C.danger; g.beginPath(); g.arc(x, y, R + 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cst.f); g.stroke(); }
         label(g, `${U[boss].name} ${hpv >= 0 ? (hpv / 10).toFixed(1) + "%" : ""}`, x + R + 14, y + 4, C.ink, true, "left");
@@ -1506,6 +1536,7 @@
           g.beginPath(); g.arc(x, y, 14, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * hpv) / 1000);
           g.strokeStyle = C.hp; g.lineWidth = 2.5; g.stroke();
         }
+        if (layers.facing && !dead) { const fa = facing(U.indexOf(u), t); if (fa != null) wedge(g, x, y, fa, 15, 6, cc); }
         if (pic) g.drawImage(em, x - 8, y - 8, 16, 16);  // the class's emblem
         else {
           g.fillStyle = dead ? C.deadly : "#fff"; g.font = "600 10px system-ui, sans-serif"; g.textAlign = "center";
@@ -1974,10 +2005,27 @@
     return wrap;
   }
   // aura time on each unit, overlapping applications merged, clipped to [a, b]
+  // WCL's buff/debuff source and target filters: who put it up, and who it was on (kept while you browse the tabs)
+  const auraF = { by: -1, on: -1 };
   function auraView(log, rp, a, b, bad, open, toggle) {
+    const box = el("div", {}), A = rp.auras;
+    const nm = (k) => { const u = rp.units[k]; return u ? (u.p != null && log.players[u.p] ? who(log, u.p).name : u.name || "?") : "?"; };
+    const ks = (arr) => [...new Set(arr.filter((_, i) => !!A.bad[i] === bad))].filter((k) => rp.units[k]).sort((x, y) => (rp.units[x].kind - rp.units[y].kind) || nm(x).localeCompare(nm(y)));
+    const pick = (label, list, f) => { const s = el("select", { "aria-label": label }, [el("option", { value: "-1", text: label === "Cast by" ? "Cast by anyone" : "On anyone" }),
+      ...list.map((k) => el("option", { value: String(k), text: nm(k), selected: auraF[f] === k ? "" : null }))]);
+      s.addEventListener("change", () => { auraF[f] = +s.value; draw(); }); return s; };
+    const bar = el("div", { class: "au-f" }, [pick("Cast by", ks(A.by), "by"), pick("On", ks(A.on), "on")]);
+    const body = el("div");
+    const draw = () => body.replaceChildren(auraTable(log, rp, a, b, bad, open, toggle, auraF));
+    draw();
+    box.append(bar, body);
+    return box;
+  }
+  function auraTable(log, rp, a, b, bad, open, toggle, flt) {
     const A = rp.auras, by = new Map(), span = b - a || 1;
     for (let i = 0; i < A.from.length; i++) {
       if (!!A.bad[i] !== bad) continue;
+      if ((flt.by >= 0 && A.by[i] !== flt.by) || (flt.on >= 0 && A.on[i] !== flt.on)) continue;
       const f = Math.max(a, A.from[i]), t = Math.min(b, A.to[i]);
       if (t <= f) continue;
       const w = rp.whats[A.what[i]] || {}, key = w.skill != null ? `${w.skill}` : `w${A.what[i]}`;

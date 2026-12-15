@@ -2671,3 +2671,6 @@ button.rp-foe.dead { opacity: .5; }
 .rp-tgt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; margin: 6px 0; }
 .rp-tgt-b { border: 1px solid var(--line); border-radius: 4px; background: var(--panel-2); color: var(--ink); padding: 1px 6px; font: inherit; cursor: pointer; }
 .rp-tgt-b.me { border-color: var(--deadly); color: var(--deadly); }
+.dt-band { fill: color-mix(in oklab, var(--muted) 14%, transparent); }
+.au-f { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.au-f select { max-width: 220px; }
