@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DisMeter — Aion 2 rankings, boss mechanics & replays</title>
+<!-- <meta name="dm-api" content="https://your-dismeter-server/"> : read combat logs from the server -->
+<meta name="dm-data" content=".">
+<meta name="dm-api" content="https://aion-2-ranks-ofbip7-5ec9cb-159-195-13-21.sslip.io/">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#/" aria-label="DisMeter home"><span class="dot"></span>DisMeter</a>
+    <nav class="top-nav" id="nav">
+      <a href="#/bosses" data-match="/bosses /boss/ /log/ /compare/">Bosses</a>
+      <a href="#/rankings" data-match="/rankings /character/ /legion/ /search">Rankings</a>
+      <a href="#/field" data-match="/field">Field bosses</a>
+      <a href="#/market" data-match="/market">Market</a>
+    </nav>
+    <span class="spacer"></span>
+    <form class="find" id="find" role="search"><input type="search" placeholder="Find a player" aria-label="Find a character" autocomplete="off" spellcheck="false"></form>
+    <button class="theme-btn" id="theme">◐ Theme</button>
+  </div>
+</header>
+<main>
+  <div class="wrap" id="view" aria-live="polite"></div>
+</main>
+<footer class="legal">
+  <div class="wrap">DisMeter is an unofficial site, not affiliated with or endorsed by NCSOFT. Aion 2 and all related assets are trademarks of NCSOFT Corporation.</div>
+</footer>
+<div class="tip" id="tip"></div>
+<script src="assets/common.js"></script>
+<script src="assets/log.js"></script>
+<script src="assets/field.js"></script>
+<script src="assets/market.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

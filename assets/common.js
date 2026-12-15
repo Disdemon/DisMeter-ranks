@@ -1,0 +1,195 @@
+// Shared helpers: data loading (static JSON, as published to the Pages repo), theme, formatting.
+// Where the published feeds are: data/ (the demo copy) unless <meta name="dm-data"> says otherwise.
+// On the Pages repo the site sits beside the feeds, so the publisher sets it to ".".
+const DATA = (document.querySelector('meta[name="dm-data"]')?.content || "data").replace(/\/$/, "");
+
+async function getJSON(path) {
+  const r = await fetch(`${DATA}/${path}`, { cache: "no-cache" });
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  // Published files are raw gzip (Content-Type application/gzip, no Content-Encoding), as on Pages —
+  // decompress them in the browser. NotMeter's site does the same.
+  if (path.endsWith(".gz")) {
+    const stream = r.body.pipeThrough(new DecompressionStream("gzip"));
+    return JSON.parse(await new Response(stream).text());
+  }
+  return r.json();
+}
+
+// Combat logs live on the server, not the Pages snapshot. Point the site at it with
+// <meta name="dm-api" content="https://your-server/">; without one, the demo copy under data/ is used
+// (it mirrors the server's /v1/logs/... paths).
+const API = (document.querySelector('meta[name="dm-api"]')?.content || "").replace(/\/?$/, "/");
+async function apiJSON(path) {
+  if (API === "/") return getJSON(path);
+  const r = await fetch(API + path, { cache: "no-cache" });
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  if (path.endsWith(".gz")) {
+    return JSON.parse(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).text());
+  }
+  return r.json();
+}
+
+// Every boss the feeds know: ranked (latest.json), with pulls players shared (shared.json), and named by
+// the boss guide (guide/all.json.gz) or else by its rankings file. Rankings and pulls are keyed by the
+// difficulty variant's npc; the guide by a base npc with its variants.
+let _bosses = null;
+function bossIndex() {
+  return _bosses || (_bosses = (async () => {
+    const none = { files: {} };
+    const [ranks, shared, guide] = await Promise.all([getJSON("latest.json").catch(() => none),
+      getJSON("shared.json").catch(() => none), getJSON("guide/all.json.gz").catch(() => ({ bosses: [] }))]);
+    const ids = (doc, dir) => Object.keys(doc.files || {}).map((p) => (p.match(new RegExp(`^${dir}/([0-9]+)\\.json\\.gz$`)) || [])[1]).filter(Boolean);
+    const ranked = new Set(ids(ranks, "ranks")), pulled = new Set(ids(shared, "shared"));
+    const known = new Map();
+    for (const b of guide.bosses || []) {
+      known.set(String(b.npc), { name: b.name, skills: b.skills, enrage: b.enrage, base: b.npc });
+      for (const [v, enrage] of b.variants || []) known.set(String(v), { name: b.name, skills: b.skills, enrage, base: b.npc });
+    }
+    const npcs = [...new Set([...ranked, ...pulled])];
+    const docs = await Promise.all(npcs.map((n) => ranked.has(n) ? getJSON(`ranks/${n}.json.gz`).catch(() => null) : null));
+    const out = npcs.map((n, i) => {
+      const g = known.get(n), d = docs[i];
+      return { npc: +n, name: (g && g.name) || (d && d.name) || null, where: (d && d.where) || "",
+        skills: g ? g.skills : null, enrage: g ? g.enrage : 0, guide: !!g, ranked: ranked.has(n), pulled: pulled.has(n),
+        fights: d ? d.fights : 0, fastest: d && d.fastest && d.fastest[0] ? d.fastest[0].secs : 0 };
+    });
+    return out.sort((a, b) => (b.fights - a.fights) || String(a.name).localeCompare(String(b.name)));
+  })());
+}
+
+function mmss(s) {
+  s = Math.max(0, s);
+  const m = Math.floor(s / 60), r = Math.floor(s % 60);
+  return `${m}:${String(r).padStart(2, "0")}`;
+}
+
+function el(tag, attrs = {}, kids = []) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "html") n.innerHTML = v;
+    else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on") && typeof v === "function") n.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined) n.setAttribute(k, v);
+  }
+  for (const c of [].concat(kids)) if (c != null) n.append(c);
+  return n;
+}
+
+// SVG helper (namespaced)
+const NS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs = {}) {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined) n.setAttribute(k, v);
+  return n;
+}
+
+// Threat tier -> css class / order. 'none' and minor casts are the quiet background.
+const TIER = { red: "deadly", orange: "danger", blue: "watch", none: "none", "": "none" };
+const TIER_RANK = { deadly: 3, danger: 2, watch: 1, none: 0 };
+
+// theme: default dark, remembered, never an auto-flip
+(function theme() {
+  const saved = localStorage.getItem("dm-theme");
+  if (saved) document.documentElement.setAttribute("data-theme", saved);
+  addEventListener("DOMContentLoaded", () => {
+    const btn = document.getElementById("theme");
+    if (btn) btn.addEventListener("click", () => {
+      const now = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", now);
+      localStorage.setItem("dm-theme", now);
+    });
+  });
+})();
+
+// -- game pictures (assets/game/, made by site/tools/import_art.py; NCSOFT's, see the footer) ---------
+// index.json says which exist, so a missing one is a text badge, not a broken image.
+const GAME = { bosses: new Set(), skills: new Set(), classes: new Set(), ranks: new Set(), alias: {}, maps: {}, homes: {},
+  ready: null, more: null, pics: [], items: {}, mobs: {} };
+function loadGameArt() {
+  GAME.ready = GAME.ready || fetch("assets/game/index.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
+    .then((d) => { for (const k of ["bosses", "skills", "classes", "ranks"]) GAME[k] = new Set(d[k] || []);
+      GAME.alias = d.alias || {}; GAME.maps = d.maps || {}; GAME.homes = d.homes || {}; });
+  return GAME.ready;
+}
+// gear icons and names, and monsters' portraits: only log pages need them, so only they load them
+function loadLookup() {
+  GAME.more = GAME.more || fetch("assets/game/lookup.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
+    .then((d) => { GAME.pics = d.pics || []; GAME.items = d.items || {}; GAME.mobs = d.mobs || {}; });
+  return GAME.more;
+}
+const gamePic = (folder, name, cls) => el("img", { class: cls, src: `assets/game/${folder}/${name}.webp`, alt: "", loading: "lazy",
+  decoding: "async" });
+function itemPic(id) {  // a piece of gear's icon, or null
+  const it = GAME.items[id];
+  return it && GAME.pics[it[0]] ? gamePic("item", GAME.pics[it[0]], "ipic") : null;
+}
+const itemName = (id) => (GAME.items[id] || [])[1] || "";
+const slugOf = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+function mobPic(name) {  // a monster's portrait by its name, or null
+  const i = GAME.mobs[slugOf(name)];
+  return i != null && GAME.pics[i] ? gamePic("mob", GAME.pics[i], "mpic") : null;
+}
+// The client's rank stone for a placing (emblem.cpp markOf): the first three their own, the rest of the top ten
+// one, then by how far up the share they are
+function rankKind(place, of) {
+  if (place === 1) return "first";
+  if (place === 2) return "second";
+  if (place === 3) return "third";
+  if (place <= 10) return "ten";
+  const top = Math.ceil((100 * place) / Math.max(of || place, 1));
+  return top <= 1 ? "red" : top <= 5 ? "orange" : top <= 25 ? "gold" : top <= 50 ? "blue" : top <= 75 ? "green" : "iron";
+}
+const RANK_WORD = { first: "1st", second: "2nd", third: "3rd", ten: "Top 10", red: "Top 1%", orange: "Top 5%", gold: "Top 25%",
+  blue: "Top 50%", green: "Top 75%", iron: "Ranked" };
+function rankPic(place, of) {  // the stone with the place on it; the number stays text
+  const k = rankKind(place, of);
+  return el("span", { class: "rk" + (GAME.ranks.has(k) ? " pic" : ""), title: RANK_WORD[k] }, [
+    GAME.ranks.has(k) ? gamePic("rank", k, "") : null, el("b", { text: String(place) })]);
+}
+// Parses, as on Warcraft Logs: where a DPS falls among the ranked kills of the boss by the same class
+// (ranks/<npc>.json.gz's P0..P100 for the class, any combat power), 0..100. Null with too few to say.
+const RANKS = {};
+const loadRanks = (npc) => RANKS[npc] || (RANKS[npc] = getJSON(`ranks/${npc}.json.gz`).catch(() => null));
+const PARSE_FROM = 5;  // ranked kills of the class before a parse means anything
+function parseOf(doc, cls, dps, period = "all") {
+  const g = doc && (doc.groups || []).find((x) => x.cls === cls && x.cp === null && x.period === period);
+  if (!g || g.n < PARSE_FROM || !(dps > 0)) return null;
+  const p = g.p;
+  if (dps >= p[100]) return 100;
+  if (dps <= p[0]) return 0;
+  let k = 0;
+  while (k < 99 && p[k + 1] <= dps) k++;
+  return Math.floor(k + (p[k + 1] > p[k] ? (dps - p[k]) / (p[k + 1] - p[k]) : 0));
+}
+// the rank stone of a parse (the client's share(): its top 1%, 5%, 25%, 50%, 75%) and the number, in words too
+function parseEl(pct, what = "") {
+  if (pct == null) return el("span", { class: "parse none", title: "Too few ranked kills of this class to compare", text: "—" });
+  const top = 100 - pct;
+  const k = top <= 1 ? "red" : top <= 5 ? "orange" : top <= 25 ? "gold" : top <= 50 ? "blue" : top <= 75 ? "green" : "iron";
+  return el("span", { class: "parse", title: `${what ? what + ": " : ""}better than ${pct}% of ranked kills by this class` }, [
+    GAME.ranks.has(k) ? gamePic("rank", k, "") : null, el("b", { text: String(pct) })]);
+}
+// where a replay took place: its own map, else the boss's home map (as the client does)
+function mapOf(map, npc) {
+  const id = map && GAME.maps[map] ? map : GAME.homes[GAME.alias[npc] || npc] || GAME.homes[npc];
+  return id && GAME.maps[id] ? { id, rect: GAME.maps[id], src: `assets/game/map/${id}.webp` } : null;
+}
+function bossPic(npc, extra = "") {
+  npc = GAME.alias[npc] || npc;  // another difficulty of a boss: its picture
+  return GAME.bosses.has(+npc) ? el("img", { class: `bpic ${extra}`.trim(), src: `assets/game/boss/${+npc}.webp`, alt: "",
+    loading: "lazy", decoding: "async" }) : null;
+}
+function skillPic(id, keepRoom = true) {  // icons are per skill family: the id rounded down to 10,000
+  const fam = Math.floor(+id / 10000) * 10000;
+  if (GAME.skills.has(fam)) return el("img", { class: "spic", src: `assets/game/skill/${fam}.webp`, alt: "", loading: "lazy",
+    decoding: "async" });
+  return keepRoom ? el("span", { class: "spic none", "aria-hidden": "true" }) : null;  // the names still line up
+}
+// A class badge: the emblem when there is one, else two letters. The class's name is its label either way.
+function classBadge(name, letters, extra = "") {
+  const pic = GAME.classes.has(name);
+  return el("span", { class: `ci${pic ? " pic" : ""}${extra ? " " + extra : ""}`, title: name || "", role: "img",
+    "aria-label": name || "Unknown class" }, pic
+    ? [el("img", { src: `assets/game/class/${name}.webp`, alt: "", decoding: "async" })] : [letters || "?"]);
+}
