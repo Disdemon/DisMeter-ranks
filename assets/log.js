@@ -1283,7 +1283,19 @@
     const meterSeg = el("div", { class: "seg rp-mseg", role: "group", "aria-label": "Meter" }, Object.entries(METERS).map(([k, m]) =>
       el("button", { class: "seg-b" + (k === meter ? " on" : ""), text: m.label, onclick: () => { meter = k; order = ""; for (const b of meterSeg.children) b.classList.toggle("on", b.textContent === m.label); readout(); } })));
     const partyBox = el("div", { class: "rp-party" }, rowsEl.map((x) => x.r));
-    side.append(el("div", { class: "rp-boss" }), selBox, el("div", { class: "rp-mhd" }, [el("h4", { text: "Party" }), meterSeg]), partyBox);
+    // raid frames (as a game's party frames): a tile a player in group order, health as the fill, the debuffs on them, dead greyed
+    const frEl = party.map(({ u, k }) => {
+      const fill = el("span", { class: "rp-fr-f" }), deb = el("span", { class: "rp-fr-d" }), pct = el("span", { class: "rp-fr-p" });
+      const r = el("button", { class: "rp-fr", style: u.p != null ? ccStyle(CLASSES[who(log, u.p).cls]) || null : null, title: "Select and follow", onclick: () => select(k) }, [
+        fill, el("span", { class: "rp-fr-n", text: nameOf(u) }), pct, deb]);
+      return { r, fill, deb, pct, k, u, key: "" };
+    });
+    const frameBox = el("div", { class: "rp-frames", hidden: "" }, frEl.map((x) => x.r));
+    let frames = false;
+    const frBtn = el("button", { class: "btn sm rp-frb", "aria-pressed": "false", text: "Frames", title: "Party as frames (health and debuffs) or as the meter",
+      onclick: () => { frames = !frames; frBtn.setAttribute("aria-pressed", String(frames)); frBtn.classList.toggle("on", frames);
+        frameBox.hidden = !frames; partyBox.hidden = frames; meterSeg.hidden = frames; readout(); } });
+    side.append(el("div", { class: "rp-boss" }), selBox, el("div", { class: "rp-mhd" }, [el("h4", { text: "Party" }), meterSeg, frBtn]), partyBox, frameBox);
     const bossBox = side.firstChild;
     const foeBox = el("div", { class: "rp-foes" }); bossBox.after(foeBox);
 
@@ -1600,6 +1612,15 @@
         x.dn.textContent = d ? `${short(d)} · ${Math.round((d / all) * 100)}%` : "—";
         x.r.title = `${short(d)} ${METERS[meter].label.toLowerCase()} (${short(d / Math.max(1, t))} ${METERS[meter].rate}, ${((d / all) * 100).toFixed(0)}%) · click to select`;
       });
+      if (frames) for (const x of frEl) {
+        const v = health(x.u, t), gone = t < x.u.from || t > x.u.to + 1;
+        x.fill.style.width = `${Math.max(0, v) / 10}%`; x.fill.classList.toggle("low", v >= 0 && v < 350);
+        x.r.classList.toggle("dead", v === 0); x.r.classList.toggle("gone", gone); x.r.classList.toggle("on", x.k === sel);
+        x.pct.textContent = v === 0 ? "Dead" : v >= 0 ? `${Math.round(v / 10)}%` : "";
+        const on = BAD.filter((i) => rp.auras.on[i] === x.k && rp.auras.from[i] <= t && rp.auras.to[i] > t).slice(0, 4), key = on.join();
+        if (key !== x.key) { x.key = key; x.deb.replaceChildren(...on.map((i) => { const w = rp.whats[rp.auras.what[i]] || {};
+          return el("span", { class: "rp-fr-db", title: `${w.name || "Debuff"}` }, [w.skill ? skillPic(w.skill) : el("i", { text: "!" })]); })); }
+      }
       const ord = rowsEl.map((x, i) => [i, vals[i]]).sort((a, b) => b[1] - a[1]).map((a) => a[0]);  // the biggest first, as it goes
       if (ord.join() !== order) { order = ord.join(); partyBox.append(...ord.map((i) => rowsEl[i].r)); }
       const key = Math.floor(t * 2);
@@ -1638,7 +1659,12 @@
       for (let i = 0; i < Au.from.length; i++) if (Au.on[i] === sel && Au.from[i] <= t && Au.to[i] > t) up.push(i);
       const casts = [];
       if (rp.uses) for (let i = Math.max(0, bs(rp.uses.t, t - 8) + 1); i <= bs(rp.uses.t, t); i++) if (rp.uses.who[i] === sel) casts.push(i);
-      const key = `${sel}|${Math.round(hp / 10)}|${Math.floor(d / 1000)}|${up.join(",")}|${casts.join(",")}`;
+      // target, and the target's target: who it last hit (or, for the boss, who it's after), as a game's target frames
+      const targetOf = (k) => { if (U[k] && U[k].kind === 2) { const ai = bs(A.t, t); if (ai >= 0 && A.at[ai] !== NOBODY && U[A.at[ai]]) return A.at[ai]; }
+        for (let i = bs(H.t, t); i >= 0 && H.t[i] > t - 4; i--) if (H.who[i] === k && H.kind[i] !== 1 && H.to[i] !== NOBODY && H.to[i] !== k) return H.to[i];
+        return -1; };
+      const tg = targetOf(sel), tt = tg >= 0 ? targetOf(tg) : -1;
+      const key = `${sel}|${Math.round(hp / 10)}|${Math.floor(d / 1000)}|${up.join(",")}|${casts.join(",")}|${tg}|${tt}|${tg >= 0 ? Math.round(health(U[tg], t) / 20) : ""}`;
       if (key === selKey) return;  // only rebuilt when something shown changed
       selKey = key;
       selBox.hidden = false;
@@ -1651,6 +1677,11 @@
         up.length ? el("div", { class: "rp-auras" }, up.slice(0, 12).map((i) => { const w = rp.whats[Au.what[i]] || {};
           return el("span", { class: "rp-aura" + (Au.bad[i] ? " bad" : ""), title: `${w.name || "?"}: ${(Au.to[i] - t).toFixed(0)}s left` }, [skillPic(w.skill) || el("span", { class: "rp-aura-x", text: (w.name || "?")[0] }),
             el("i", { text: `${Math.max(0, Au.to[i] - t).toFixed(0)}` })]); })) : null,
+        tg >= 0 ? el("div", { class: "rp-tgt" }, [el("span", { class: "muted", text: "Target" }),
+          el("button", { class: "rp-tgt-b", title: "Select", onclick: () => select(tg) }, [el("span", { text: nameOf(U[tg]) }),
+            health(U[tg], t) >= 0 ? el("span", { class: "muted", text: ` ${Math.round(health(U[tg], t) / 10)}%` }) : null]),
+          tt >= 0 ? el("span", { class: "muted", text: "→" }) : null,
+          tt >= 0 ? el("button", { class: "rp-tgt-b" + (tt === sel ? " me" : ""), title: tt === sel ? "Its target is you" : "Its target", onclick: () => select(tt) }, [nameOf(U[tt])]) : null]) : null,
         casts.length ? el("div", { class: "rp-casts" }, casts.slice(-6).reverse().map((i) => { const w = rp.whats[rp.uses.what[i]] || {};
           return el("span", { class: "rp-c" }, [skillPic(w.skill), el("span", { text: w.name || "?" }), el("span", { class: "muted", text: `${(t - rp.uses.t[i]).toFixed(1)}s ago` })]); })) : null);
     }
@@ -2040,6 +2071,8 @@
       return u.name || "?";
     };
     const whatName = (w) => (rp.whats[w] && rp.whats[w].name) || "?";
+    const unitStyle = (k) => { const u = U[k]; return u && u.p != null ? ccStyle(CLASSES[who(log, u.p).cls]) || null : null; };
+    const evClock = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
     const ev = [];
     const H = rp.hits;
     for (let i = 0; i < H.t.length; i++) ev.push({ t: H.t[i], type: ["done", "heal", "taken"][H.kind[i]] || "done",
@@ -2064,7 +2097,7 @@
       b.addEventListener("click", () => {
         if (on.has(x.id)) on.delete(x.id); else on.add(x.id);
         b.classList.toggle("on", on.has(x.id)); b.setAttribute("aria-pressed", String(on.has(x.id)));
-        shown = EV_PAGE; draw();
+        page = 0; shown = EV_PAGE; draw();
       });
       return b;
     }));
@@ -2072,11 +2105,11 @@
       .sort((a, b) => (U[a].kind - U[b].kind) || unitName(a).localeCompare(unitName(b)));
     const sel = el("select", { "aria-label": "Who" }, [el("option", { value: "-1", text: "Everyone" }),
       ...order.map((k) => el("option", { value: String(k), text: unitName(k), selected: k === whoF ? "" : null }))]);
-    sel.addEventListener("change", () => { whoF = +sel.value; shown = EV_PAGE; draw(); });
+    sel.addEventListener("change", () => { whoF = +sel.value; page = 0; shown = EV_PAGE; draw(); });
     const find = el("input", { type: "search", placeholder: "Ability", "aria-label": "Ability", autocomplete: "off" });
     let timer = 0;
     find.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => {
-      text = find.value.trim().toLocaleLowerCase(); shown = EV_PAGE; draw(); }, 150); });
+      text = find.value.trim().toLocaleLowerCase(); page = 0; shown = EV_PAGE; draw(); }, 150); });
     const count = el("span", { class: "muted ev-count" });
     const exIn = el("input", { type: "search", class: "ev-expr", spellcheck: "false", autocomplete: "off", "aria-label": "Filter expression",
       placeholder: 'Filter expression, e.g.  type = "done" and ability ~ "strike" and amount > 200k and crit' });
@@ -2086,7 +2119,7 @@
       const src = exIn.value.trim();
       try { const f = src ? parseExpr(src) : null; expr = f ? (e) => f(e.x) : null; exMsg.textContent = ""; exIn.classList.remove("bad"); }
       catch (err) { expr = null; exMsg.textContent = `Not read: ${err.message}`; exIn.classList.add("bad"); }
-      shown = EV_PAGE; draw(); }, 200); });
+      page = 0; shown = EV_PAGE; draw(); }, 200); });
     const exHelp = el("details", { class: "ev-help" }, [el("summary", { text: "How to write one" }),
       el("p", { text: "Fields: type (done, heal, taken, cast, buff, debuff), source, target, ability: text; amount, time (seconds into the fight), "
         + "secs (how long a buff lasted): numbers; crit. Compare with = != > >= < <=, and ~ for \"contains\". Join with and, or, not and brackets. "
@@ -2097,21 +2130,26 @@
     const list = el("div", { class: "ev-list", role: "table", "aria-label": "Events" });
     const more = el("button", { class: "btn ev-more" });
     more.addEventListener("click", () => { shown += EV_PAGE; draw(); });
+    let page = 0, lastHit = [];
+    const pager = el("div", { class: "ev-pager" });
+    const csvB = el("button", { class: "btn sm", text: "CSV", title: "Download the filtered events", onclick: () => csv(`dismeter-${id}-events.csv`,
+      [["time", "type", "source", "ability", "target", "amount", "crit", "hits", "secs"], ...lastHit.map((e) => [e.t.toFixed(2), e.type2,
+        e.src !== NOBODY ? unitName(e.src) : "", whatName(e.what), e.dst !== NOBODY ? unitName(e.dst) : "", e.amount ?? "", e.crit ? 1 : "", e.n ?? "", e.secs != null ? e.secs.toFixed(1) : ""])]) });
 
     function row(e) {
       const tag = EV_TYPES.find((x) => x.id === e.type).tag;
       let amt = "";
-      if (e.type === "done" || e.type === "taken") amt = `${num(e.amount)}${e.crit ? " crit" : ""}${e.n > 1 ? ` ×${e.n}` : ""}`;
-      else if (e.type === "heal") amt = `+${num(e.amount)}${e.crit ? " crit" : ""}${e.n > 1 ? ` ×${e.n}` : ""}`;
+      if (e.type === "done" || e.type === "taken") amt = `${num(e.amount)}${e.crit ? "*" : ""}${e.n > 1 ? ` (×${e.n})` : ""}`;
+      else if (e.type === "heal") amt = `+${num(e.amount)}${e.crit ? "*" : ""}${e.n > 1 ? ` (×${e.n})` : ""}`;
       else if (e.type === "aura") amt = `${e.secs.toFixed(1)}s`;
       const dst = e.dst !== NOBODY ? unitName(e.dst) : "";
       return el("div", { class: `ev ev-${e.type}`, role: "row" }, [
-        el("a", { class: "t", href: `#/log/${id}/replay/${e.t.toFixed(1)}`, title: "Watch from here", text: `${e.t.toFixed(1)}s` }),
+        el("a", { class: "t", href: `#/log/${id}/replay/${e.t.toFixed(1)}${e.src !== NOBODY && U[e.src] && U[e.src].p != null ? `?u=${U[e.src].p}` : ""}`, title: "Watch from here", text: evClock(e.t) }),
         el("span", { class: "tag" + (e.type === "aura" && e.bad ? " bad" : ""), text: e.type === "aura" ? (e.bad ? "Debuff" : "Buff") : tag }),
-        el("span", { class: "src", text: e.src !== NOBODY ? unitName(e.src) : "—" }),
+        el("span", { class: "src" + (unitStyle(e.src) ? " pc" : ""), style: unitStyle(e.src), text: e.src !== NOBODY ? unitName(e.src) : "—" }),
         el("span", { class: "what" }, [rp.whats[e.what] ? skillPic(rp.whats[e.what].skill) : null, el("span", { text: whatName(e.what) })]),
-        el("span", { class: "dst", text: dst ? `→ ${dst}` : "" }),
-        el("span", { class: "amt", text: amt }),
+        el("span", { class: "dst" + (unitStyle(e.dst) ? " pc" : ""), style: unitStyle(e.dst), text: dst ? `→ ${dst}` : "" }),
+        el("span", { class: "amt" + (e.crit ? " crit" : ""), title: e.crit ? "* a critical hit" : null, text: amt }),
       ]);
     }
     function draw() {
@@ -2121,10 +2159,20 @@
       const amt = (k) => hit.reduce((t, e) => t + (e.type === k ? e.amount : 0), 0);
       const d = amt("done"), h = amt("heal"), tk = amt("taken");
       sum.textContent = [d ? `${num(d)} damage` : "", h ? `${num(h)} healing` : "", tk ? `${num(tk)} taken` : ""].filter(Boolean).join(" · ");
-      list.replaceChildren(...hit.slice(0, shown).map(row));
+      lastHit = hit;
+      // pages of EV_PAGE; "Show more" grows the page you're on, as before
+      const pages = Math.max(1, Math.ceil(hit.length / EV_PAGE));
+      if (shown === EV_PAGE && page >= pages) page = pages - 1;
+      const from = page * EV_PAGE, to = Math.min(hit.length, from + shown);
+      list.replaceChildren(...hit.slice(from, to).map(row));
       if (!hit.length) list.append(el("p", { class: "muted", style: "padding:10px 0", text: "No events match." }));
-      more.hidden = hit.length <= shown;
-      more.textContent = `Show ${num(Math.min(EV_PAGE, hit.length - shown))} more`;
+      more.hidden = to >= hit.length || (pages > 1 && to >= Math.min(hit.length, (page + 1) * EV_PAGE));
+      more.textContent = `Show ${num(Math.min(EV_PAGE, hit.length - to))} more`;
+      const go = (n) => { page = Math.max(0, Math.min(pages - 1, n)); shown = EV_PAGE; draw(); list.scrollIntoView({ block: "nearest" }); };
+      pager.replaceChildren(...(pages > 1 ? [
+        el("button", { class: "btn sm", text: "‹ Prev", disabled: page === 0 ? "" : null, onclick: () => go(page - 1) }),
+        el("span", { class: "muted", text: `Page ${page + 1} of ${pages} · ${num(from + 1)}–${num(Math.min(hit.length, from + EV_PAGE))}` }),
+        el("button", { class: "btn sm", text: "Next ›", disabled: page >= pages - 1 ? "" : null, onclick: () => go(page + 1) })] : []));
     }
     draw();
     const auras = auraTimeline(log, id, rp, unitName, whatName);
@@ -2132,7 +2180,7 @@
       auras ? el("h4", { class: "ev-h", text: "Buffs & debuffs" }) : null, auras,
       el("h4", { class: "ev-h", text: "Event list" }),
       el("div", { class: "ev-filters" }, [chips, el("div", { class: "ev-pick" }, [sel, find, count])]),
-      el("div", { class: "ev-exrow" }, [exIn, exMsg, exHelp, sum]), list, more,
+      el("div", { class: "ev-exrow" }, [exIn, exMsg, exHelp, sum, csvB]), pager, list, more,
     ].filter(Boolean));
   }
 
