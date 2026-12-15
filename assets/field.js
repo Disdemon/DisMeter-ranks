@@ -46,15 +46,19 @@
     const showPets = /^#\/field\/pets?(\/|$)/.test(location.hash);
     const tabs = el("div", { class: "tabs fb-tabs", role: "tablist" }, [
       el("button", { class: "tab", "data-t": "timers", role: "tab", text: "Boss timers" }),
+      el("button", { class: "tab", "data-t": "history", role: "tab", text: "History" }),
       el("button", { class: "tab", "data-t": "pets", role: "tab", text: `Pets (${d.pets.length})` }),
     ]);
+    const histBox = el("div", { hidden: "" });
+    let histFor = null;
     function pickTab(t) {
       for (const b of tabs.children) { b.classList.toggle("on", b.dataset.t === t); b.setAttribute("aria-selected", String(b.dataset.t === t)); }
-      timers.hidden = t !== "timers"; petsBox.hidden = t !== "pets";
+      timers.hidden = t !== "timers"; petsBox.hidden = t !== "pets"; histBox.hidden = t !== "history";
+      if (t === "history" && histFor !== server) { histFor = server; historyPanel(histBox, d, server, names.get(server)); }
     }
     tabs.addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) pickTab(b.dataset.t); });
-    view.append(tabs, timers, petsBox);
-    pickTab(showPets ? "pets" : "timers");
+    view.append(tabs, timers, histBox, petsBox);
+    pickTab(showPets ? "pets" : /^#\/field\/history/.test(location.hash) ? "history" : "timers");
 
     // -- live state
     let feed = null, skew = 0, timer = 0, asked = 0;
@@ -130,11 +134,70 @@
       for (const c of cells) c.st.replaceChildren(...status(said(c.b[0])).kids);
     }
     pick.addEventListener("change", () => { server = +pick.value; localStorage.setItem(SERVER_KEY, server); feed = null; sumP = null; ask();
+      if (!histBox.hidden) { histFor = server; historyPanel(histBox, d, server, names.get(server)); } else histFor = null;
       dispatchEvent(new Event("dm-field-server")); });
     await ask();
     timer = setInterval(tick, 1000);
 
     petsBox.append(petsPanel(d, pets));
+  }
+
+  // -- history: when each boss spawned and was first seen dead on a server, 14 days (GET /v1/field/<server>/history.json).
+  // Each spawn is a bar to when it was first seen dead (at most that long up), ticks where nobody saw it die.
+  async function historyPanel(box, d, server, serverName) {
+    box.replaceChildren(el("p", { class: "muted", text: "Loading…" }));
+    const h = await apiJSON(`v1/field/${server}/history.json`).catch(() => null);
+    if (!h || h.server !== server) {
+      box.replaceChildren(el("p", { class: "muted", text: "No history: this site isn't connected to a DisMeter server, or it has none for this server yet." }));
+      return;
+    }
+    const skew = Date.now() - h.now;
+    const known = new Map(d.bosses.map((b) => [b[0], b]));
+    let span = innerWidth < 700 ? 1 : 3;
+    const seg = el("div", { class: "seg" }, [[1, "24 hours"], [3, "3 days"], [h.days, `${h.days} days`]].map(([k, label]) =>
+      el("button", { class: "seg-b", "data-k": k, text: label, onclick: () => { span = k; draw(); } })));
+    const body = el("div", { class: "fh-body" });
+    box.replaceChildren(el("section", { class: "panel" }, [
+      el("div", { class: "hd" }, [el("span", { text: `History · ${serverName || server}` }),
+        el("span", { class: "sub", text: "spawns, and when players first saw each boss dead" }), el("span", { class: "spacer" }), seg]),
+      body]));
+    function draw() {
+      for (const b of seg.children) b.classList.toggle("on", +b.dataset.k === span);
+      const end = Date.now(), start = end - span * 86400e3, X = (t) => `${Math.max(0, Math.min(100, ((t + skew - start) / (end - start)) * 100))}%`;
+      const days = [];
+      for (let t = new Date(start).setHours(24, 0, 0, 0); t < end; t += 86400e3) days.push(t);
+      const rows = h.bosses.filter((b) => b.spawns.length || b.deaths.length).map((b) => ({ b, info: known.get(b.boss) }))
+        .sort((a, c) => (a.info ? a.info[3] : "").localeCompare(c.info ? c.info[3] : ""));
+      if (!rows.length) { body.replaceChildren(el("p", { class: "muted", text: "Nothing reported on this server in the last two weeks." })); return; }
+      body.replaceChildren(el("div", { class: "fh-row fh-head" }, [el("span", { text: "Boss" }),
+        el("span", { class: "fh-axis" }, days.map((t) => el("span", { style: `left:${X(t - skew)}`, text: new Date(t).toLocaleDateString(undefined, { weekday: "short", day: "numeric" }) }))),
+        el("span", { class: "n", text: "Up, median" }), el("span", { class: "n", text: "Spawns" })]),
+        ...rows.map(({ b, info }) => {
+          const marks = [];
+          for (const [at, n] of b.spawns) {
+            if (at + skew < start - 86400e3) continue;
+            const dead = b.deaths.map((x) => x[0]).filter((t) => t >= at).sort((p, q) => p - q)[0];
+            const until = dead && dead - at <= 86400e3 ? dead : null;
+            marks.push(el("i", { class: "fh-up" + (n < 2 ? " one" : ""), style: `left:${X(at)};width:calc(${until ? X(until) : X(at)} - ${X(at)} + 3px)`,
+              title: `Spawned ${new Date(at + skew).toLocaleString()}${until ? `, seen dead ${new Date(until + skew).toLocaleTimeString()} (up at most ${left((until - at) / 1000)})` : ""} · ${n} player${n === 1 ? "" : "s"}` }));
+          }
+          for (const [seen, back, n] of b.deaths) {
+            if (seen + skew < start) continue;
+            marks.push(el("i", { class: "fh-dead", style: `left:${X(seen)}`, title: `Seen dead ${new Date(seen + skew).toLocaleString()} · back ${new Date(back + skew).toLocaleString()} · ${n} player${n === 1 ? "" : "s"}` }));
+          }
+          const inSpan = b.spawns.filter(([at]) => at + skew >= start).length;
+          return el("div", { class: "fh-row" }, [
+            el("span", { class: "fh-name" }, [info ? bossPic(info[1], "fb-pic sm") : null, el("span", { text: info ? info[3] : `Boss ${b.boss}` })]),
+            el("span", { class: "fh-strip" }, [...days.map((t) => el("i", { class: "fh-day", style: `left:${X(t - skew)}` })), ...marks]),
+            el("span", { class: "n", text: b.up != null ? left(b.up / 1000) : "—" }),
+            el("span", { class: "n", text: String(inSpan) })]);
+        }),
+        el("div", { class: "legend" }, [
+          el("span", { class: "it" }, [el("span", { class: "fh-k up" }), "Up: spawn to first seen dead"]),
+          el("span", { class: "it" }, [el("span", { class: "fh-k one" }), "Seen by one player only"]),
+          el("span", { class: "it" }, [el("span", { class: "fh-k dead" }), "First seen dead"])]));
+    }
+    draw();
   }
 
   // -- the pets: every one, where it's found, by kind

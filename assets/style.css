@@ -1259,3 +1259,23 @@ a.rec-who:hover { text-decoration: none; } a.rec-who:hover .nm { text-decoration
 @media (max-width: 560px) { .bu-row { grid-template-columns: minmax(0, 1fr) 46px 52px 36px; } .bu-row > :nth-child(3) { display: none; } }
 .hd-link { color: var(--accent); font-size: 12.5px; margin-right: 12px; white-space: nowrap; } .hd-link:hover { text-decoration: underline; }
 @media (max-width: 560px) { .hd-link { display: none; } }
+
+/* field boss history */
+.fh-body { padding: 8px 20px 16px; }
+.fh-row { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) 78px 60px; gap: 12px; align-items: center; padding: 5px 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--line) 55%, transparent); font-size: 13px; }
+.fh-head { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+.fh-row .n { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fh-name { display: flex; gap: 8px; align-items: center; min-width: 0; } .fh-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fh-name .fb-pic.sm { width: 24px; height: 24px; }
+.fh-axis { position: relative; height: 14px; text-transform: none; letter-spacing: 0; font-weight: 500; }
+.fh-axis > span { position: absolute; color: var(--faint); font-size: 10.5px; white-space: nowrap; padding-left: 3px; }
+.fh-strip { position: relative; height: 18px; background: color-mix(in oklab, var(--panel-2) 70%, transparent); border-radius: 3px; overflow: hidden; }
+.fh-strip i { position: absolute; top: 0; bottom: 0; display: block; }
+.fh-day { width: 1px; background: var(--line); }
+.fh-up { top: 4px !important; bottom: 4px !important; background: var(--up); border-radius: 2px; min-width: 3px; }
+.fh-up.one { background: color-mix(in oklab, var(--up) 45%, transparent); }
+.fh-dead { width: 2px; background: var(--deadly); }
+.fh-k { display: inline-block; width: 14px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
+.fh-k.up { background: var(--up); } .fh-k.one { background: color-mix(in oklab, var(--up) 45%, transparent); } .fh-k.dead { width: 2px; height: 12px; background: var(--deadly); }
+@media (max-width: 700px) { .fh-row { grid-template-columns: minmax(0, 1fr) 64px 48px; } .fh-strip { grid-column: 1 / -1; grid-row: 2; } .fh-head .fh-axis { display: none; } .fh-body { padding: 6px 14px 12px; } }
