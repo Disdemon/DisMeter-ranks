@@ -1687,3 +1687,9 @@ a.ln:hover { background: color-mix(in oklab, var(--panel-2) 60%, transparent); }
 .rp-mbar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: color-mix(in oklab, var(--ink) 6%, transparent); overflow: hidden; margin-top: 3px; }
 .rp-mbar > span { display: block; height: 100%; border-radius: 2px; background: var(--cc, var(--accent)); }
 @media (max-width: 980px) { .rp-minis { grid-template-columns: 1fr; } }
+.rp-gd td:nth-child(2) { white-space: normal; }
+.rp-gchips { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.rp-gchip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 3px; border-radius: 999px; background: color-mix(in oklab, var(--ink) 6%, transparent); font-size: 12.5px; }
+.rp-gchip .spic { width: 18px; height: 18px; border-radius: 50%; }
+.rp-gchip b { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) { .rp-gchip .nm { display: none; } .rp-gchip { padding-right: 6px; } }

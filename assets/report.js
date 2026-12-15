@@ -260,15 +260,19 @@
           el("td", { class: "n", text: pct(t.points, all) }), el("td", { class: "n", text: String(t.bars) }),
           el("td", { class: "n rp-wide", text: num(Math.round(t.points / t.bars)) })])))])]));
     }
-    if (guards.size) {
-      const list = [...guards.values()].sort((a, b) => b.n - a.n);
+    if (guards.size) {  // one row a player: each guard skill they used and how often
+      const byP = new Map();
+      for (const g of guards.values()) (byP.get(g.p) || byP.set(g.p, { p: g.p, n: 0, pulls: new Set(), skills: [] }).get(g.p)).skills.push(g);
+      for (const t of byP.values()) { t.n = t.skills.reduce((s, g) => s + g.n, 0); t.skills.forEach((g) => g.pulls.forEach((x) => t.pulls.add(x))); t.skills.sort((a, b) => b.n - a.n); }
+      const list = [...byP.values()].sort((a, b) => b.n - a.n);
       out.append(el("h3", { class: "rp-h3", text: "Guards", title: "Defensive skills used against the boss's big attacks" }),
-        el("div", { class: "rp-scroll" }, [el("table", { class: "rp-table" }, [
-          el("thead", {}, [el("tr", {}, [el("th", { text: "Player" }), el("th", { text: "Skill" }), el("th", { class: "n", text: "Used" }),
+        el("div", { class: "rp-scroll" }, [el("table", { class: "rp-table rp-gd" }, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "Player" }), el("th", { text: "Skills, times used" }), el("th", { class: "n", text: "Used" }),
             el("th", { class: "n rp-wide", text: "Pulls" })])]),
-          el("tbody", {}, list.map((g) => el("tr", {}, [el("td", {}, [whoOf(n, g.p)]),
-            el("td", {}, [el("span", { class: "rp-sk" }, [skillPic(g.skill), el("span", { text: (n.skills || {})[g.skill] || "Unknown" })])]),
-            el("td", { class: "n b", text: String(g.n) }), el("td", { class: "n rp-wide", text: `${g.pulls.size} of ${chosen.length}` })])))])]));
+          el("tbody", {}, list.map((t) => el("tr", {}, [el("td", {}, [whoOf(n, t.p)]),
+            el("td", {}, [el("span", { class: "rp-gchips" }, t.skills.map((g) => el("span", { class: "rp-gchip", title: (n.skills || {})[g.skill] || "Unknown" }, [
+              skillPic(g.skill), el("span", { class: "nm", text: (n.skills || {})[g.skill] || "Unknown" }), el("b", { text: `×${g.n}` })])))]),
+            el("td", { class: "n b", text: String(t.n) }), el("td", { class: "n rp-wide", text: `${t.pulls.size} of ${chosen.length}` })])))])]));
     }
     if (bars.length) {
       const rows = [];
@@ -278,8 +282,8 @@
         rows.push(el("tr", { class: "rp-group" }, [el("td", { colspan: "4" }, [el("a", { href: `#/log/${p.id}`, text: `Pull ${p.n} · ${names.get(p.boss) || "Boss"}` }),
           el("span", { class: `rp-res ${p.result === "kill" ? "ok" : failed(p.result) ? "bad" : "off"}`, text: ` ${resultWord(p.result)}` })])]));
         for (const b of mine) rows.push(el("tr", {}, [el("td", { class: "n faint", text: mmss(b.at) }),
-          el("td", { class: b.broken ? "rp-ok" : "rp-bad" }, [el("span", { class: "rp-long", text: b.broken ? `✓ Broken in ${b.secs.toFixed(1)}s` : `✕ Not broken (${b.secs.toFixed(1)}s)` }),
-            el("span", { class: "rp-brief", text: `${b.broken ? "✓" : "✕"} ${b.secs.toFixed(1)}s` })]),
+          el("td", { class: b.broken ? "rp-ok" : "rp-bad" }, [el("span", { class: "rp-long", text: b.broken ? (b.secs >= .5 ? `✓ Broken in ${b.secs.toFixed(1)}s` : "✓ Broken") : `✕ Not broken (${b.secs.toFixed(1)}s)` }),
+            el("span", { class: "rp-brief", text: b.secs >= .5 ? `${b.broken ? "✓" : "✕"} ${b.secs.toFixed(1)}s` : b.broken ? "✓" : "✕" })]),
           el("td", { class: "rp-most" }, b.who.slice(0, innerWidth < 700 ? 1 : 3).flatMap(([pl, pts], i) => [i ? document.createTextNode(", ") : null, whoOf(n, pl), el("span", { class: "muted", text: ` ${num(pts)}` })])),
           el("td", { class: "n muted rp-wide", text: b.down ? `down ${b.down.toFixed(1)}s · ${short(b.downBy.reduce((s, w) => s + w[1], 0))} dealt` : "" })]));
       }
@@ -380,7 +384,7 @@
         el("span", { class: `rp-res ${p.result === "kill" ? "ok" : failed(p.result) ? "bad" : "off"}`, text: ` ${resultWord(p.result)}` })])]));
       ds.forEach((x, k) => rows.push(el("tr", {}, [el("td", { class: "n faint", text: mmss(x[2]) }), el("td", {}, [whoOf(n, x[1]),
         k === 0 && failed(p.result) ? el("span", { class: "rp-first", text: "first" }) : null]),
-      el("td", { text: x[3] || "—" }), el("td", { class: "muted rp-wide", text: x[4] || "" })])));
+      el("td", { text: x[3] || "—" }), el("td", { class: "muted rp-wide", text: x[4] && x[4] !== "???" ? x[4] : "Unknown" })])));
     }
     out.append(el("div", { class: "rp-scroll" }, [el("table", { class: "rp-table rp-dl" }, [el("thead", {}, [el("tr", {}, [el("th", { class: "n", text: "Time" }),
       el("th", { text: "Player" }), el("th", { text: "Killing blow" }), el("th", { class: "rp-wide", text: "By" })])]), el("tbody", {}, rows)])]));

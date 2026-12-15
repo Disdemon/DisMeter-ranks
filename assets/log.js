@@ -758,7 +758,7 @@
       el("span", { class: "x", text: "✕" }),
       whoEl(log, d.p),
       el("span", { class: "by" }, [d.reason === 2 || d.reason === 4 ? `died from ${DEATH_WHY[d.reason]}` : `killed by ${d.what || "something"}`,
-        ...(d.killerP != null ? [" (", whoEl(log, d.killerP), ")"] : d.killer ? [" (", mobPic(d.killer), d.killer, ")"] : [])]),
+        ...(d.killerP != null ? [" (", whoEl(log, d.killerP), ")"] : d.killer && d.killer !== "???" ? [" (", mobPic(d.killer), d.killer, ")"] : [])]),
       el("span", { class: "spacer" }),
       el("span", { class: "more", text: "Recap ▾" }),
     ]);
