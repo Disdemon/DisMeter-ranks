@@ -48,6 +48,7 @@
       else if (head === "builds") await viewBuilds(view, p[1], p[2]);
       else if (head === "dungeons") await viewDungeons(view);
       else if (head === "pvp") await viewPvp(view);
+      else if (head === "live") await DMLive.viewLive(view, p[1], DM);
       else if (head === "boss") await viewBoss(view, p[1]);
       else if (head === "log" && p[2] === "replay") await DMLog.viewReplay(p[1], DM, p[3]);
       else if (head === "log") await DMLog.viewLog(p[1], DM);
@@ -130,6 +131,9 @@
     view.append(el("div", { class: "home" }, [main, side]));
     main.append(topPanel(ranked, docs));
     main.append(latestPanel(logs));
+    const lv = DMLive.livePanel();
+    DM.cleanup = lv.stop;
+    side.append(lv.node);
     side.append(timersPanel());
     if (stars) side.append(starsTeaser(stars));
 

@@ -1367,3 +1367,56 @@ a.rec-who:hover { text-decoration: none; } a.rec-who:hover .nm { text-decoration
 .pw-col.wall .pw-bar { background: var(--deadly); }
 .pw-axis { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; font-size: 10.5px; color: var(--faint); margin-top: 4px; }
 .pw .note { margin: 6px 0 0; }
+
+/* live fights (live.js) */
+.lv-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 4px; border-radius: 999px;
+  background: color-mix(in oklab, var(--up) 22%, transparent); color: var(--ink); font-size: 11px; font-weight: 700; }
+.lv-count:empty { display: none; }
+.lv-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.lv-panel { margin-bottom: 18px; }
+.lv-panel .lv-cards { grid-template-columns: 1fr; }
+.lv-card { display: flex; gap: 12px; padding: 12px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; min-width: 0; }
+.lv-card:hover { text-decoration: none; border-color: var(--accent); }
+.lv-card.going { border-left: 3px solid var(--up); }
+.lv-pic { width: 52px; height: 52px; border-radius: 10px; flex: none; object-fit: cover; background: var(--surface); }
+.lv-tx { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.lv-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.lv-top b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lv-meta { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lv-meta b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.lv-state { font-size: 11.5px; font-weight: 700; white-space: nowrap; letter-spacing: .02em; text-transform: none; }
+.lv-state.live { color: var(--up); } .lv-state.ok { color: var(--up); } .lv-state.bad { color: var(--deadly); } .lv-state.off { color: var(--faint); }
+.lv-state.live { animation: lv-pulse 2s ease-in-out infinite; }
+@keyframes lv-pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .lv-state.live { animation: none; } }
+.lv-hp { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lv-hp-track { flex: 1; height: 8px; border-radius: 4px; background: var(--surface); overflow: hidden; border: 1px solid var(--line); }
+.lv-hp-fill { display: block; height: 100%; background: var(--deadly); border-radius: 4px; transition: width .6s ease; }
+.lv-hp-n { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
+.lv-hero { display: grid; grid-template-columns: 96px minmax(0, 1fr) minmax(180px, 280px); gap: 20px; align-items: center; margin-bottom: 20px; }
+.lv-hero-pic { width: 96px; height: 96px; border-radius: 16px; object-fit: cover; background: var(--panel-2); }
+.lv-hero-tx { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.lv-hero-tx h1 { margin: 0; }
+.lv-hero-tx p { margin: 0; }
+.lv-hero-tx .eyebrow .lv-state { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; }
+.lv-hero-hp .lv-hp-track { height: 14px; border-radius: 7px; }
+.lv-hero-hp .lv-hp-n { font-size: 18px; min-width: 64px; }
+.lv-chart { display: block; width: 100%; height: auto; }
+.lv-grid { stroke: var(--line); stroke-width: 1; opacity: .6; }
+.lv-ax { fill: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.lv-area { fill: color-mix(in oklab, var(--deadly) 14%, transparent); }
+.lv-line { fill: none; stroke: var(--deadly); stroke-width: 2; stroke-linejoin: round; }
+.lv-dot { fill: var(--deadly); stroke: var(--panel); stroke-width: 2; }
+.lv-cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.lv-mt .mt-row { cursor: default; }
+.lv-mt .mt-row:hover { background: none; }
+.lv-dead { color: var(--deadly) !important; font-weight: 600; }
+.lv-sp { margin-top: 18px; }
+@media (max-width: 700px) {
+  .lv-hero { grid-template-columns: 64px minmax(0, 1fr); gap: 14px; }
+  .lv-hero-pic { width: 64px; height: 64px; border-radius: 12px; }
+  .lv-hero-hp { grid-column: 1 / -1; }
+  .lv-mt .mt-row { grid-template-columns: 22px minmax(0, 1fr) 58px 56px 50px; }
+  .lv-mt .mt-row > :nth-child(4), .lv-mt .mt-row > :nth-child(7) { display: none; }
+}
+.lv-hero-tx .btn { margin-top: 6px; padding: 8px 14px; line-height: 1.2; }
