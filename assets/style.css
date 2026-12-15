@@ -1513,3 +1513,13 @@ a.db-boss:hover { text-decoration: none; background: var(--panel-2); }
   .rp-wide { display: none; }
   .rp-table { font-size: 12.5px; } .rp-table td, .rp-table th { padding: 6px 5px; }
 }
+.rp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.rp-card { display: flex; gap: 12px; padding: 12px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; min-width: 0; }
+.rp-card:hover { text-decoration: none; border-color: var(--accent); }
+.rp-card-pics { display: flex; flex: none; }
+.rp-card-pic { width: 46px; height: 46px; border-radius: 10px; object-fit: cover; border: 2px solid var(--panel-2); background: var(--surface); }
+.rp-card-pic + .rp-card-pic { margin-left: -18px; }
+.rp-card-tx { display: grid; gap: 3px; min-width: 0; }
+.rp-card-tx b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-card-tx > span { font-size: 12.5px; }
+.rp-card-m { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); }

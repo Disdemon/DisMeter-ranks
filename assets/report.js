@@ -119,5 +119,25 @@
     return box;
   }
 
-  window.DMReport = { viewReport, nightStrip };
+  // The latest nights as cards: their bosses, pulls and kills. For the Logs page.
+  async function reportsPanel() {
+    const d = await apiJSON("v1/logs/reports.json").catch(() => null);
+    const list = (d && d.reports) || [];
+    const card = (r) => el("a", { class: "rp-card", href: `#/report/${r.id}` }, [
+      el("span", { class: "rp-card-pics" }, r.bosses.slice(0, 3).map((b) => bossPic(b.npc, "rp-card-pic") || el("span", { class: "bpic rp-card-pic none" }))),
+      el("span", { class: "rp-card-tx" }, [
+        el("b", { text: r.bosses.map((b) => b.name).join(", ") }),
+        el("span", { class: "muted", text: `${r.place ? r.place + " · " : ""}${new Date(r.start * 1000).toLocaleDateString()} ${clock(r.start)}` }),
+        el("span", { class: "rp-card-m" }, [
+          el("span", { text: `${r.pulls} pull${r.pulls === 1 ? "" : "s"}` }),
+          el("span", { class: r.kills ? "rp-res ok" : "rp-res bad", text: r.kills ? `✓ ${r.kills} kill${r.kills === 1 ? "" : "s"}` : "✕ no kill" }),
+          el("span", { text: long(r.end - r.start) }), el("span", { text: `${r.players} players` })])]),
+    ]);
+    return el("section", { class: "panel", style: "margin-bottom:18px" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Recent reports" }), el("span", { class: "sub", text: "a night of pulls each" })]),
+      el("div", { class: "bd" }, list.length ? [el("div", { class: "rp-cards" }, list.slice(0, 8).map(card))]
+        : [el("p", { class: "muted", text: "No reports yet." })])]);
+  }
+
+  window.DMReport = { viewReport, nightStrip, reportsPanel };
 })();

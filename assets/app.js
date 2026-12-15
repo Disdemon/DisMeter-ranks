@@ -265,6 +265,7 @@
       el("p", { class: "lead", text: "Every pull DisMeter players uploaded, and every dungeon boss learned from them: "
         + "its cast timeline, what kills groups, and how your run ranks." }),
     );
+    view.append(await DMReport.reportsPanel());
     view.append(await DMLog.logsPanel("v1/logs/recent.json", "Recent logs"));
     const all = await bossIndex();
     const named = all.filter((b) => b.name);
