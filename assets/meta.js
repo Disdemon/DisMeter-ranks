@@ -107,6 +107,7 @@
         el("span", { class: "pf-eq-tx" }, [el("span", { class: "pf-eq-nm", text: it.name, title: it.name }),
           el("span", { class: "pf-eq-sub", text: `typically +${Math.round(it.enchant)}${it.exceed ? ` ★${Math.round(it.exceed)}` : ""}` })]),
         share(it.share)]))])))], el("span", { class: "pf-hint", text: "share of those who wear the slot · median enchant" })));
+    if ((d.grids || []).length) out.push(heatmap(d, DM));
     // skills
     const skillList = (rows, what) => rows.length ? el("div", { class: "mt-skills" }, rows.map((k) => el("div", { class: "mt-skill" }, [
       k.icon ? el("img", { class: "mt-sk-ic", src: k.icon, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : el("span", { class: "mt-sk-ic" }),
@@ -161,6 +162,44 @@
       const tx = svgEl("text", { x, y: H - 6, "text-anchor": anchor, class: "lbl" }); tx.textContent = t; svg.append(tx);
     }
     return panel("Combat power", [svg], el("span", { class: "pf-hint", text: `${v.length} strongest, by band` }));
+  }
+
+  // each Daevanion board: how many of the strongest have each node open (one hue, light to dark: magnitude)
+  function heatmap(d, DM) {
+    const { esc } = A();
+    const icons = new Map([...d.skills, ...d.passives, ...d.stigmas].map((k) => [k.name, k.icon]));
+    const nodeSkill = (eff, name) => ((/^(.+?) \+\d/.exec(eff || "") || [])[1]) || (name || "").replace(/^Skill Level Up - /, "");
+    const tabs = el("div", { class: "mt-btabs", role: "tablist" }), host = el("div", { class: "mt-heat-wrap" });
+    let cut = 50;
+    const show = (g) => {
+      for (const t of tabs.children) t.classList.toggle("on", t.dataset.b === g.name);
+      const rows = Math.max(...g.nodes.map((n) => n[0])), cols = Math.max(...g.nodes.map((n) => n[1]));
+      const grid = el("div", { class: "pf-dv mt-heat", style: `grid-template-columns:repeat(${cols},1fr)` }, g.nodes.map(([r, c, kind, grade, name, eff, share]) => {
+        const sk = kind === "skill" ? nodeSkill(eff, name) : null;
+        const n = el("span", { class: `pf-node ${kind} g-${(grade || "").toLowerCase()} mt-h${share >= cut ? " on" : ""}`, style: `grid-row:${r};grid-column:${c};--h:${share / 100}` },
+          sk && icons.get(sk) ? [el("img", { src: icons.get(sk), alt: "", loading: "lazy", referrerpolicy: "no-referrer" })] : []);
+        n.addEventListener("mousemove", (ev) => DM.showTip(ev, `<b>${esc(sk || name || (kind === "start" ? "Start" : "Node"))}</b>${eff ? `<br>${esc(eff)}` : ""}<br><b>${share}%</b> <span class="muted">have it open</span>`));
+        n.addEventListener("mouseleave", () => DM.hideTip());
+        return n;
+      }));
+      const by = new Map();  // skill nodes this common, by skill: how many such nodes, and the most taken
+      for (const n of g.nodes) if (n[2] === "skill" && n[6] >= cut) { const k = nodeSkill(n[5], n[4]); const t = by.get(k) || { n: 0, top: 0 }; t.n++; t.top = Math.max(t.top, n[6]); by.set(k, t); }
+      const taken = [...by].sort((x, y) => y[1].n - x[1].n || y[1].top - x[1].top);
+      host.replaceChildren(el("div", { class: "mt-heat-grid" }, [grid, el("div", { class: "mt-heat-key" }, [
+        el("span", { class: "muted pf-small", text: "Open by" }), el("span", { class: "mt-heat-scale" }), el("span", { class: "muted pf-small", text: "0% → 100%" })])]),
+        el("div", { class: "mt-heat-side" }, [el("h4", { class: "pf-sub", text: `Skill nodes ${cut}%+ open` }),
+          el("p", { class: "muted pf-small", text: "×: nodes of the skill this common · the most opened of them" }),
+          taken.length ? el("div", {}, taken.map(([sk, t]) => el("div", { class: "mt-line-r" }, [
+            el("span", { class: "nm" }, [icons.get(sk) ? el("img", { class: "mt-sk-ic xs", src: icons.get(sk), alt: "", referrerpolicy: "no-referrer" }) : null, sk,
+              el("span", { class: "muted pf-small", text: ` ×${t.n}` })]), share(t.top)])))
+            : el("p", { class: "muted pf-small", text: "None this common." }),
+          el("p", { class: "muted pf-small", text: `From the ${g.read} whose board was read. Nodes at ${cut}% or more are outlined.` })]));
+    };
+    d.grids.forEach((g, i) => tabs.append(el("button", { class: "mt-btab" + (i ? "" : " on"), "data-b": g.name, role: "tab", onclick: () => show(g) }, [g.name])));
+    const cutSel = el("select", { "aria-label": "Outline nodes open by at least", onchange: (e) => { cut = +e.target.value; show(d.grids.find((g) => g.name === tabs.querySelector(".on").dataset.b)); } },
+      [25, 50, 75].map((v) => el("option", { value: String(v), text: `${v}%+`, selected: v === cut ? "" : null })));
+    show(d.grids[0]);
+    return panel("Daevanion paths", [tabs, host], el("label", { class: "pf-hint" }, ["Outline at ", cutSel]));
   }
 
   function servers(d, names) {

@@ -2394,3 +2394,21 @@ button.up-row:hover { background: var(--panel-2); }
 .mt5-note { margin: 6px 0 0; }
 .sr .lg-cp { min-width: 92px; } .sr .lg-cp b { font-weight: 650; }
 .btn.sm { font-size: 12px; padding: 3px 9px; }
+/* meta: Daevanion heatmap, one hue light→dark by the share who have a node open */
+.mt-btabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.mt-btab { font: inherit; font-size: 12.5px; font-weight: 600; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; }
+.mt-btab.on { color: var(--ink); border-color: var(--accent); background: color-mix(in oklab, var(--accent) 14%, transparent); }
+.mt-heat-wrap { display: grid; grid-template-columns: minmax(0, 560px) minmax(220px, 1fr); gap: 20px; align-items: start; }
+.mt-heat-grid { display: flex; flex-direction: column; gap: 8px; }
+.mt-heat .pf-node.mt-h { opacity: 1; background: color-mix(in oklab, var(--accent) calc(var(--h) * 100%), var(--surface)); border: 1px solid color-mix(in oklab, var(--accent) 25%, transparent); box-shadow: none; }
+.mt-heat .pf-node.mt-h::after { display: none; }
+.mt-heat .pf-node.mt-h.on { border: 2px solid var(--ink); }
+.mt-heat .pf-node.mt-h.start { border-color: var(--muted); }
+.mt-heat .pf-node.mt-h img { filter: grayscale(1) brightness(.55); opacity: .85; }
+.mt-heat .pf-node.mt-h.on img { filter: none; opacity: 1; }
+.mt-heat-key { display: flex; align-items: center; gap: 8px; justify-content: center; }
+.mt-heat-scale { width: 140px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--surface), var(--accent)); border: 1px solid var(--line); }
+.mt-heat-side .nm { display: inline-flex; align-items: center; gap: 6px; }
+.mt-sk-ic.xs { width: 20px; height: 20px; border-radius: 4px; }
+@media (max-width: 900px) { .mt-heat-wrap { grid-template-columns: 1fr; } }
+.mt-heat-grid .pf-dv { width: 100%; box-sizing: border-box; }
