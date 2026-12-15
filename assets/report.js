@@ -472,17 +472,48 @@
         el("th", { class: "n", text: "DPS" })])]), el("tbody", {}, rows)])])]);
   }
 
-  // On a log page: where this pull was in its night, and a link to the report. Empty when it was the only one.
+  // On a log page: the night's pulls as a fight list (as WCL's): grouped by boss, each pull a tile with its result,
+  // how far down the boss got (the bar fills with the progress, coloured by how close it came), length and time.
+  // Sortable by order, boss % left or length; past a dozen, the rest behind "Show all". Empty when it was the only one.
   function nightStrip(id) {
-    const box = el("div", { class: "rp-strip", hidden: true });
+    const box = el("div", { class: "fl", hidden: true });
     apiJSON(`v1/logs/${id}/report.json`).then((d) => {
       if (!d || d.pulls.length < 2) return;
       const me = d.pulls.find((p) => p.id === id);
-      box.append(el("span", { class: "rp-strip-k", text: `Pull ${me ? me.n : "?"} of ${d.pulls.length} this night` }),
-        el("span", { class: "rp-dots" }, d.pulls.map((p) => el("a", { class: `rp-dot ${resCls(p)}${p.id === id ? " me" : ""}`, href: `#/log/${p.id}`,
-          title: `Pull ${p.n}: ${p.boss.name}, ${resWord(p)}`, "aria-label": `Pull ${p.n}: ${p.boss.name}, ${resWord(p)}`, text: String(p.n) }))),
-        el("a", { class: "rp-strip-go", href: `#/report/${d.id}`, text: "The night's report ›" }));
-      box.hidden = false;
+      let sort = "n", all = false;
+      const SORTS = { n: ["Order", (a, b) => a.n - b.n], hp: ["Boss %", (a, b) => (a.result === "kill" ? 0 : a.hp ?? 101) - (b.result === "kill" ? 0 : b.hp ?? 101) || a.n - b.n],
+        secs: ["Length", (a, b) => b.secs - a.secs || a.n - b.n] };
+      const tile = (p) => {
+        const kill = p.result === "kill", left = kill ? 0 : p.hp, done = left == null ? 0 : 100 - left;
+        const tier = kill ? "kill" : left == null ? "grey" : pzTier(done);
+        return el("a", { class: `fl-t ${kill ? "ok" : failed(p.result) ? "bad" : "off"}${p.id === id ? " me" : ""}`, href: `#/log/${p.id}`,
+          title: `Pull ${p.n}: ${p.boss.name}, ${resWord(p)}, ${mmss(p.secs)}, ${clock(p.start)}`, "aria-current": p.id === id ? "page" : null }, [
+          el("span", { class: "fl-l" }, [kill ? el("b", { class: "fl-kill", text: "✓ Kill" }) : el("b", { class: `fl-pct pzc-${tier}`, text: left == null ? resultWord(p.result) : `${left}%` })]),
+          el("span", { class: "fl-r" }, [el("span", { class: "fl-n", text: `#${p.n}` }), el("span", { text: mmss(p.secs) }), el("span", { class: "muted", text: clock(p.start) })]),
+          el("span", { class: "fl-bar" }, [el("span", { class: `pzb-${tier}`, style: `width:${kill ? 100 : Math.max(2, done)}%` })])]);
+      };
+      const draw = () => {
+        const groups = new Map();
+        for (const p of d.pulls) (groups.get(p.boss.npc) || groups.set(p.boss.npc, { boss: p.boss, pulls: [] }).get(p.boss.npc)).pulls.push(p);
+        const kills = d.pulls.filter((p) => p.result === "kill").length;
+        box.replaceChildren(
+          el("div", { class: "fl-hd" }, [
+            el("span", { class: "fl-k" }, [el("b", { text: `Pull ${me ? me.n : "?"}` }), ` of ${d.pulls.length} this night · ${kills} kill${kills === 1 ? "" : "s"}, ${d.pulls.length - kills} other`]),
+            el("span", { class: "spacer" }),
+            el("div", { class: "seg", role: "group", "aria-label": "Sort pulls" }, Object.entries(SORTS).map(([k, [label]]) =>
+              el("button", { class: "seg-b" + (sort === k ? " on" : ""), text: label, "aria-pressed": String(sort === k), onclick: () => { sort = k; draw(); } }))),
+            el("a", { class: "fl-go", href: `#/report/${d.id}`, text: "The night's report ›" })]),
+          ...[...groups.values()].map((g) => {
+            const list = g.pulls.slice().sort(SORTS[sort][1]), cut = all ? list : list.slice(0, 12);
+            if (!all && me && !cut.includes(me) && list.includes(me)) cut[cut.length - 1] = me;  // this pull always shows
+            return el("div", { class: "fl-g" }, [
+              el("div", { class: "fl-gh" }, [bossPic(g.boss.npc, "fl-bp"), el("b", { text: g.boss.name }),
+                el("span", { class: "muted", text: `${g.pulls.length} pull${g.pulls.length === 1 ? "" : "s"}` })]),
+              el("div", { class: "fl-tiles" }, [...cut.map(tile),
+                list.length > cut.length ? el("button", { class: "fl-more", text: `Show all ${list.length}`, onclick: () => { all = true; draw(); } }) : null].filter(Boolean))]);
+          }));
+      };
+      draw(); box.hidden = false;
     }).catch(() => {});
     return box;
   }

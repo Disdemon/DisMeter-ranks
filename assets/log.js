@@ -24,6 +24,7 @@
   const gradeHex = (g) => g >= 71 ? "#04DDD9" : g >= 61 ? "#FF5C7A" : g >= 51 ? "#FF8A3C" : g >= 41 ? "#F3C64B" : g >= 31 ? "#58A6FF"
     : g >= 21 ? "#6FCF7F" : g >= 11 ? "#E3E8ED" : "#B3BDC8";
   const NOBODY = 65535;
+  let DMtip = { show() {}, hide() {} };  // the page's tooltip, for helpers that aren't handed DM
 
   const num = (n) => n == null ? "—" : Math.round(n).toLocaleString("en-US");
   const short = (n) => n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M`
@@ -61,6 +62,7 @@
   // -- the log page ----------------------------------------------------------------------
   let shell = null;  // the app's DM, for helpers drawn outside viewLog (tooltips)
   async function viewLog(id, DM) {
+    DMtip = { show: DM.showTip, hide: DM.hideTip };
     shell = DM;
     const { view } = DM;
     if (!/^[0-9a-f]{12}$/.test(id || "")) throw new Error("not a log id");
@@ -115,7 +117,7 @@
     // ---- the report: view tabs over one filter (a part of the fight, a player), as Warcraft Logs' report pages.
     // The filter is kept in the address (?view=&from=&to=&src=), so a link opens the same view.
     const VIEWS = [["summary", "Summary"], ["done", "Damage done"], ["healing", "Healing"], ["taken", "Damage taken"],
-      ...(log.replay ? [["casts", "Casts"], ["buffs", "Buffs"], ["debuffs", "Debuffs"]] : []),
+      ...(log.replay ? [["casts", "Casts"], ["buffs", "Buffs"], ["debuffs", "Debuffs"], ["timeline", "Timeline"]] : []),
       ["deaths", deaths.length ? `Deaths ${deaths.length}` : "Deaths"], ["mech", "Mechanics"], ...(log.replay ? [["events", "Events"]] : [])];
     const q = new URLSearchParams(location.hash.split("?")[1] || "");
     let current = VIEWS.some((v) => v[0] === q.get("view")) ? q.get("view") : "summary";
@@ -123,8 +125,16 @@
     let win = null, rp = null;  // a part of the fight picked on the graph; the replay, fetched for it
     if (q.has("from") && q.has("to")) { const f = Math.max(0, +q.get("from")), t = Math.min(secs, +q.get("to")); if (t - f >= 0.5) win = [f, t]; }
     let open = src, by = "player", metric = "dps", sub = null;  // the open row; by player or ability; DPS or rDPS; casts' / auras' open row
+    let fEnemy = q.get("en") || null, fAb = q.get("ab") || null, cut = Math.max(0, Math.min(9, +q.get("cut") || 0));  // WCL's target, ability, deaths cut-off
+    const deathsAt = (log.deaths || []).map((d) => d.at).sort((x, y) => x - y);
+    const cutAt = () => (cut && deathsAt.length >= cut ? deathsAt[cut - 1] : Infinity);
+    const filtered = () => !!(win || fEnemy || fAb || cutAt() < secs);
+    let pins = (q.get("pins") || "").split(".").filter((x) => x !== "" && log.players[+x]).map(Number);  // players drawn over the graph
+    const pin = (p) => { pins = pins.includes(p) ? pins.filter((x) => x !== p) : [...pins, p].slice(-6); draw(); };
     let phases = [];  // [{label, a, b, title}]: the guide's HP phases and the stagger down windows, as one-click parts
-    const needsRp = (v) => ["casts", "buffs", "debuffs", "events"].includes(v) || (win && ["summary", "done", "healing", "taken"].includes(v));
+    const needsRp = (v) => ["casts", "buffs", "debuffs", "events", "deaths", "timeline"].includes(v) || (win && ["summary", "done", "healing", "taken"].includes(v))
+      || (open != null && by === "player" && ["done", "healing", "taken"].includes(v))
+      || ((fEnemy || fAb) && ["summary", "done", "healing", "taken"].includes(v));  // a player's skills: casts and hit spreads
     const tabBar = el("nav", { class: "rv-tabs", role: "tablist", "aria-label": "Report views" }, [
       ...VIEWS.map(([k, label]) => el("button", { class: "rv-tab", role: "tab", "data-v": k, text: label, onclick: () => setView(k) })),
       log.replay ? el("a", { class: "rv-tab rv-replay", href: `#/log/${id}/replay${win ? `/${win[0].toFixed(1)}` : ""}` }, ["▶ Replay"]) : null]);
@@ -135,6 +145,8 @@
       if (current !== "summary") p.set("view", current);
       if (win) { p.set("from", win[0].toFixed(1)); p.set("to", win[1].toFixed(1)); }
       if (src != null) p.set("src", String(src));
+      if (pins.length) p.set("pins", pins.join("."));
+      if (fEnemy) p.set("en", fEnemy); if (fAb) p.set("ab", fAb); if (cut) p.set("cut", String(cut));
       const str = p.toString();
       history.replaceState(null, "", location.hash.split("?")[0] + (str ? `?${str}` : ""));
       const rl = tabBar.querySelector(".rv-replay");
@@ -160,8 +172,31 @@
           win ? el("span", { class: "win-on" }, [el("span", { class: "win-sw" }), "Showing ", el("b", { text: `${clock(win[0])} – ${clock(win[1])}` }),
             ` (${(win[1] - win[0]).toFixed(1)} s)`, el("button", { class: "btn-x", text: "✕ Whole fight", onclick: () => setWin(null) })])
             : el("span", { class: "muted win-hint", text: "Drag across the graph to look at part of the fight; every view follows." }),
+          fEnemy || fAb || cut ? el("button", { class: "btn-x", title: "Take off the enemy, ability and death filters",
+            text: `✕ ${[fEnemy, fAb, cut ? `to death ${cut}` : null].filter(Boolean).join(" · ")}`, onclick: () => { fEnemy = fAb = null; cut = 0; open = src; draw(); } }) : null,
           el("span", { class: "spacer" }),
+          ...moreFilters(),
           el("label", { class: "rv-who" }, [el("span", { class: "muted", text: "Player" }), sel])])];
+    }
+    function moreFilters() {  // the other side, an ability, and a deaths cut-off (as WCL's), on the views they mean something for
+      if (!["summary", "done", "healing", "taken"].includes(current)) return [];
+      const out = [];
+      if (log.replay && rp) {
+        const enemies = [...new Set(rp.units.filter((u) => u.kind >= 2 && u.name).map((u) => u.name))].sort();
+        const abil = [...new Set([...rp.hits.what].filter((w, i) => ["done", "healing", "taken"][rp.hits.kind[i]] === (current === "summary" ? "done" : current))
+          .map((w) => (rp.whats[w] || {}).name || "?"))].sort();
+        if (current !== "healing") out.push(el("label", { class: "rv-who" }, [el("span", { class: "muted", text: current === "taken" ? "From" : "Against" }),
+          el("select", { "aria-label": current === "taken" ? "From which enemy" : "Against which enemy", onchange: (e) => { fEnemy = e.target.value || null; open = src; draw(); } }, [
+            el("option", { value: "", text: "All enemies" }), ...enemies.map((n) => el("option", { value: n, text: n, selected: n === fEnemy ? "" : null }))])]));
+        out.push(el("label", { class: "rv-who" }, [el("span", { class: "muted", text: "Ability" }),
+          el("select", { "aria-label": "Ability", onchange: (e) => { fAb = e.target.value || null; open = src; draw(); } }, [
+            el("option", { value: "", text: "All abilities" }), ...abil.map((n) => el("option", { value: n, text: n, selected: n === fAb ? "" : null }))])]));
+      } else if (log.replay) out.push(el("button", { class: "btn sm", text: "More filters", title: "Load the replay for the enemy and ability filters",
+        onclick: async () => { try { rp = await loadReplay(id); } catch (e) { rp = false; } draw(); } }));
+      if (deathsAt.length) out.push(el("label", { class: "rv-who", title: "Leave out everything after this many deaths (WCL's cut-off)" }, [el("span", { class: "muted", text: "Stop at" }),
+        el("select", { "aria-label": "Stop at a death", onchange: (e) => { cut = +e.target.value; open = src; draw(); } }, [
+          el("option", { value: "0", text: "No cut-off" }), ...deathsAt.map((t, i) => el("option", { value: String(i + 1), text: `death ${i + 1} (${clock(t)})`, selected: cut === i + 1 ? "" : null }))])]));
+      return out;
     }
     let drawn = 0;
     async function draw() {
@@ -176,11 +211,17 @@
       }
       pane.replaceChildren(...viewOf(current).filter(Boolean));
     }
-    const chartPanel = (mode) => el("div", { class: "panel rv-chart" }, [el("div", { class: "bd" }, [timeChart(log, MODES.some((m) => m.id === mode) ? mode : "done", DM, win, setWin)])]);
-    const a0 = () => (win ? win[0] : 0), b0 = () => (win ? win[1] : secs);
+    const chartPanel = (mode) => el("div", { class: "panel rv-chart" }, [el("div", { class: "bd" }, [timeChart(log, MODES.some((m) => m.id === mode) ? mode : "done", DM, win, setWin, pins, pin)])]);
+    const a0 = () => (win ? win[0] : 0), b0 = () => Math.min(win ? win[1] : secs, cutAt());
     function viewOf(v) {
       if (v === "summary") return summaryView();
       if (v === "done" || v === "healing" || v === "taken") return meterView(v);
+      if (v === "timeline") {
+        if (!rp) return [el("p", { class: "muted", text: "Couldn't load the replay." })];
+        return [el("div", { class: "panel" }, [el("div", { class: "hd" }, [el("span", { text: src != null ? `${who(log, src).name}'s timeline` : "Timeline" }),
+          el("span", { class: "sub", text: src != null ? "each skill's casts, and the buffs and debuffs on them" : "everyone's casts, the boss's casts and the deaths; pick a player for their skills one by one" })]),
+          el("div", { class: "bd" }, [timelineView(log, rp, a0(), b0(), src, id)])])];
+      }
       if (v === "casts" || v === "buffs" || v === "debuffs") {
         if (!rp) return [el("p", { class: "muted", text: "Couldn't load the replay." })];
         const toggle = (k) => { sub = sub === k ? null : k; draw(); };
@@ -192,7 +233,7 @@
         const ds = deaths.filter((d) => (src == null || d.p === src) && d.at >= a0() && d.at <= b0());
         return [chartPanel("taken"), el("div", { class: "panel" }, [
           el("div", { class: "hd" }, [el("span", { text: "Deaths" }), el("span", { class: "sub", text: "the last hits and heals before each one" })]),
-          el("div", { class: "bd" }, ds.length ? ds.map((d) => deathCard(log, d, id)) : [el("p", { class: "muted", text: deaths.length ? "No deaths in this filter." : "Nobody died." })])])];
+          el("div", { class: "bd" }, ds.length ? ds.map((d) => deathCard(log, d, id, rp || null)) : [el("p", { class: "muted", text: deaths.length ? "No deaths in this filter." : "Nobody died." })])])];
       }
       if (v === "mech") {
         const casts = (log.meter.casts || []).filter((c) => c.at >= a0() && c.at <= b0()).sort((x, y) => x.at - y.at);
@@ -217,9 +258,9 @@
     }
     // the damage, healing or taken view: the graph, then the table by player or by ability
     function meterView(mode) {
-      const rOk = mode === "done" && log.meter.rated && !win && by === "player";
-      let L = win ? windowed(log, rp || null, win[0], win[1]) : log;
-      const noAb = !!win && !L.full;
+      const rOk = mode === "done" && log.meter.rated && !filtered() && by === "player";
+      let L = filtered() ? windowed(log, rp || null, a0(), b0(), { enemy: fEnemy, ability: fAb }) : log;
+      const noAb = filtered() && !L.full;
       if (rOk && metric === "rdps") L = { ...log, rdps: true, tables: { ...log.tables, done: log.tables.done.map((r) => ({ ...r, dealt: r.amount, amount: r.rated || 0 })) } };
       const bar = el("div", { class: "win-bar" }, [
         el("div", { class: "seg by-seg" }, [["player", "By player"], ["ability", "By ability"]].map(([k, label]) =>
@@ -230,13 +271,13 @@
             onclick: () => { metric = k; open = src; draw(); } }))) : null,
         noAb ? el("span", { class: "muted", text: "amounts only: this log has no replay" }) : null]);
       const table = by === "ability" && !noAb ? abilityTable(L, mode, open, (k) => { open = open === k ? null : k; draw(); })
-        : meterTable(L, mode, open, (p) => { open = open === p ? null : p; draw(); });
-      return [el("div", { class: "panel rv-chart" }, [el("div", { class: "bd" }, [timeChart(log, mode, DM, win, setWin)]),
+        : meterTable(L, mode, open, (p) => { open = open === p ? null : p; draw(); }, pins, pin, rp || null, [a0(), b0()]);
+      return [el("div", { class: "panel rv-chart" }, [el("div", { class: "bd" }, [timeChart(log, mode, DM, win, setWin, pins, pin)]),
         el("div", { class: "bd", style: "padding-top:4px" }, [bar, table])])];
     }
     // the summary: the graph, the top of each table, deaths, boss casts and who was there
     function summaryView() {
-      const L = win ? windowed(log, rp || null, win[0], win[1]) : log, span = b0() - a0() || 1;
+      const L = filtered() ? windowed(log, rp || null, a0(), b0(), { enemy: fEnemy, ability: fAb }) : log, span = b0() - a0() || 1;
       const top = (mode, label, rate) => {
         const rows = (L.tables[mode] || []).slice().sort((x, y) => y.amount - x.amount).filter((r) => r.amount > 0);
         const most = rows.length ? rows[0].amount : 1, all = rows.reduce((t, r) => t + r.amount, 0);
@@ -354,7 +395,7 @@
 
   // per-second curve of one mode (5s rolling mean), boss health as its own strip below —
   // two measures, two charts, one shared x. Death ticks + big casts annotate the x.
-  function timeChart(log, mode, DM, win = null, onWin = null) {
+  function timeChart(log, mode, DM, win = null, onWin = null, pins = [], pin = null) {
     const m = log.meter, step = m.step || 1, raw = m.curve[mode] || [], n = raw.length;
     const smooth = raw.map((_, i) => {
       let s = 0, c = 0;
@@ -389,6 +430,14 @@
     smooth.forEach((v, i) => { d += `${i ? " L" : "M"} ${X(i * step).toFixed(1)} ${Y(v).toFixed(1)}`; });
     svg.append(svgEl("path", { class: "dist-area", d: `${d} L ${X((n - 1) * step)} ${Y(0)} L ${X(0)} ${Y(0)} Z` }));
     svg.append(svgEl("path", { class: "dist-line", d }));
+    // players pinned over it ("+" on their row): their own per-second curve, in their class's colour
+    const over = (pins || []).map((p) => {
+      const r = (log.tables[mode] || []).find((x) => x.p === p); if (!r || !r.curve) return null;
+      const c = r.curve, sm = c.map((_, i) => { let s = 0, k = 0; for (let j = Math.max(0, i - 2); j <= Math.min(c.length - 1, i + 2); j++) { s += c[j]; k++; } return s / k / step; });
+      let od = ""; sm.forEach((v, i) => { od += `${i ? " L" : "M"} ${X(i * step).toFixed(1)} ${Y(Math.min(v, hi)).toFixed(1)}`; });
+      svg.append(svgEl("path", { class: "ov-line", d: od, style: ccStyle(CLASSES[who(log, p).cls]) || "" }));
+      return { p, sm };
+    }).filter(Boolean);
 
     const hp = m.health || [];
     let dh = "";
@@ -424,6 +473,7 @@
       const died = (log.deaths || []).filter((x) => Math.abs(x.at - i * step) < 2.5).map((x) => who(log, x.p).name);
       DM.showTip(ev, `<div class="tt">${mmss(i * step)}</div>`
         + `<div class="row"><b>${short(smooth[i])}</b> ${rate} (5s avg)</div>`
+        + over.map((o) => `<div class="row" style="${ccStyle(CLASSES[who(log, o.p).cls]) || ""}"><span class="ov-sw"></span>${esc(who(log, o.p).name)} <b>${short(o.sm[i] || 0)}</b></div>`).join("")
         + (hp[i] != null ? `<div class="row">Boss <b>${(hp[i] / 10).toFixed(1)}%</b></div>` : "")
         + (near.length ? `<div class="row">Cast: ${near.map(esc).join(", ")}</div>` : "")
         + (died.length ? `<div class="onyou">✕ ${died.map(esc).join(", ")} died</div>` : ""));
@@ -453,7 +503,10 @@
         else if (!win) sel.style.display = "none";
       });
     }
-    return el("div", { class: "logchart" }, [svg]);
+    const legend = over.length && pin ? el("div", { class: "ov-legend" }, [el("span", { class: "muted", text: "On the graph:" }),
+      ...over.map((o) => el("button", { class: "ov-chip", style: ccStyle(CLASSES[who(log, o.p).cls]) || null, title: "Take it off", onclick: () => pin(o.p) },
+        [el("span", { class: "ov-sw" }), who(log, o.p).name, " ✕"]))]) : null;
+    return el("div", { class: "logchart" }, [legend, svg].filter(Boolean));
   }
 
   // damage taken by ability (WCL-style): what hurt the group, who it hit, and who it killed
@@ -542,7 +595,8 @@
   // A part of the fight (WCL's selected time range): the tables again for [a, b) only. With the
   // replay, from every hit and heal in it (amounts, hits, crits, skills); without one, from the
   // players' per-second curves (amounts and active time only).
-  function windowed(log, rp, a, b) {
+  // f: { enemy: a name (the other side: whom they hit, or who hit them), ability: a name }, WCL's target / ability filters
+  function windowed(log, rp, a, b, f = {}) {
     const modes = ["done", "healing", "taken"], tables = {};
     if (rp && rp.hits) {
       const H = rp.hits, U = rp.units, by = { done: new Map(), healing: new Map(), taken: new Map() };
@@ -551,6 +605,8 @@
         if (t < a || t >= b) continue;
         const mode = modes[H.kind[i]];
         if (!mode) continue;
+        if (f.enemy != null && mode !== "healing") { const o = U[mode === "taken" ? H.who[i] : H.to[i]]; if (!o || o.name !== f.enemy) continue; }
+        if (f.ability != null && ((rp.whats[H.what[i]] || {}).name || "?") !== f.ability) continue;
         const u = U[mode === "taken" ? H.to[i] : H.who[i]];
         if (!u || u.p == null || !log.players[u.p]) continue;
         const m = by[mode];
@@ -583,7 +639,12 @@
       title: "Too few ranked kills of this class at this combat power" });
   }
 
-  function meterTable(log, mode, open, toggle) {
+  function csv(name, rows) {  // a table as a CSV download
+    const q = (v) => { const t = String(v ?? ""); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+    const a = el("a", { href: URL.createObjectURL(new Blob([rows.map((r) => r.map(q).join(",")).join("\n")], { type: "text/csv" })), download: name.replace(/[^\w.-]+/g, "_") });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  function meterTable(log, mode, open, toggle, pins = null, pin = null, rp = null, span = null) {
     const rows = (log.tables[mode] || []).slice().sort((a, b) => b.amount - a.amount);
     const all = rows.reduce((s, r) => s + r.amount, 0) || 1;
     const max = rows.length ? rows[0].amount : 1;
@@ -591,7 +652,7 @@
     const secs = log.secs || 1;
     const pz = mode === "done" && !log.rdps && Object.values(log.parses || {}).some((x) => x.all != null);
     const bz = pz && Object.values(log.parses).some((x) => x.bracket != null);
-    const wrap = el("div", { class: "mt" + (pz ? " pz-on" : "") + (bz ? " bz-on" : "") }, [el("div", { class: "mt-row mt-head" }, [
+    const wrap = el("div", { class: "mt" + (pz ? " pz-on" : "") + (bz ? " bz-on" : "") + (pin ? " pin-on" : "") }, [el("div", { class: "mt-row mt-head" }, [
       el("span", { class: "r" }), pz ? el("span", { class: "pz", text: "Parse", title: "Better than this % of ranked kills by the class" }) : null,
       bz ? el("span", { class: "pz bz", text: "Bracket", title: "Better than this % of ranked kills by the class at the same combat power" }) : null,
       el("span", { text: "Player" }), el("span", { class: "n", text: "Amount" }),
@@ -603,8 +664,11 @@
     rows.forEach((r, i) => {
       const last = mode === "done" ? pct(r.active, secs) : mode === "healing"
         ? pct(r.overheal, r.amount + r.overheal) : pct(guarded(r), r.hits + guarded(r));
+      const top5 = (r.skills || []).slice().sort((a, b) => b.amount - a.amount).slice(0, 5);
+      const tip = top5.length ? `<div class="tt">${esc(who(log, r.p).name)}: top skills</div><table class="tt-t">${top5.map((x) =>
+        `<tr><td>${esc(x.name || "Skill")}</td><td>${short(x.amount)}</td><td>${((x.amount / (r.amount || 1)) * 100).toFixed(1)}%</td></tr>`).join("")}</table>` : null;
       const row = el("button", { class: "mt-row" + (open === r.p ? " open" : ""), "aria-expanded": String(open === r.p), style: ccStyle(CLASSES[who(log, r.p).cls]) || null,
-        onclick: () => toggle(r.p) }, [
+        onclick: () => toggle(r.p), onpointermove: tip && open !== r.p ? (e) => DMtip.show(e, tip) : null, onpointerleave: () => DMtip.hide() }, [
         el("span", { class: "r", text: String(i + 1) }),
         pz ? el("span", { class: "pz" }, [parseEl((log.parses[r.p] || {}).all, who(log, r.p).name)]) : null,
         bz ? el("span", { class: "pz bz" }, [bracketEl(log.parses[r.p])]) : null,
@@ -614,10 +678,17 @@
         el("span", { class: "n b", text: short(r.amount / secs) }),
         el("span", { class: "n", text: pct(r.amount, all) }),
         el("span", { class: "n", text: last }),
+        pin ? el("span", { class: "pin-b" + (pins.includes(r.p) ? " on" : ""), role: "button", tabindex: "0", "aria-pressed": String(pins.includes(r.p)),
+          title: pins.includes(r.p) ? "Take their line off the graph" : "Draw their line on the graph",
+          text: pins.includes(r.p) ? "−" : "+", onclick: (e) => { e.stopPropagation(); pin(r.p); },
+          onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); pin(r.p); } } }) : null,
       ]);
       wrap.append(row);
-      if (open === r.p) wrap.append(playerDetail(log, mode, r));
+      if (open === r.p) wrap.append(playerDetail(log, mode, r, rp, span));
     });
+    if (rows.length) wrap.append(el("div", { class: "mt-tools" }, [el("button", { class: "btn sm", text: "CSV", title: "Download this table",
+      onclick: () => csv(`${(log.boss && log.boss.name) || "log"}-${mode}.csv`, [["Player", "Class", "Amount", rate, "Share", "Hits", "Crits"],
+        ...rows.map((r) => [who(log, r.p).name, CLASSES[who(log, r.p).cls] || "", r.amount, Math.round(r.amount / secs), (r.amount / all * 100).toFixed(1), r.hits ?? "", r.crits ?? ""])]) })]));
     if (pz) wrap.append(el("p", { class: "note", text: "Parse: better than this % of the ranked kills of this boss by the same "
       + "class, all time, coloured by Warcraft Logs' tiers. Only kills are compared."
       + (bz ? " Bracket: the same, against only the kills at the player's combat power (a 100k-wide bracket), as the meter does." : "") }));
@@ -630,32 +701,75 @@
   const guarded = (r) => ((r.guard && r.guard.by) || []).reduce((a, b) => a + b, 0);
   const DEATH_WHY = { 1: "a skill", 2: "a fall", 3: "a player", 4: "falling off the map" };
 
-  function playerDetail(log, mode, r) {
+  // from the replay, for one player and part of the fight: each skill's casts and the spread of its hits, normal and crit
+  function skillSpread(log, rp, p, mode, a, b) {
+    const out = new Map(); if (!rp) return out;
+    const U = rp.units, me = new Set(U.map((u, k) => (u.p === p && u.kind <= 1 ? k : -1)).filter((k) => k >= 0)), H = rp.hits;
+    const kind = mode === "done" ? 0 : mode === "healing" ? 1 : 2;
+    const get = (skill) => out.get(skill) || out.set(skill, { casts: 0, hit: { n: 0, min: Infinity, max: 0, sum: 0 }, crit: { n: 0, min: Infinity, max: 0, sum: 0 } }).get(skill);
+    for (let i = 0; i < H.t.length; i++) {
+      if (H.t[i] < a || H.t[i] >= b || H.kind[i] !== kind || !me.has(kind === 2 ? H.to[i] : H.who[i])) continue;
+      const w = rp.whats[H.what[i]] || {}, n = Math.max(1, H.n[i] || 1), per = H.amount[i] / n, g = get(w.skill)[H.crit[i] ? "crit" : "hit"];
+      g.n += n; g.sum += H.amount[i]; g.min = Math.min(g.min, per); g.max = Math.max(g.max, per);
+    }
+    if (kind !== 2 && rp.uses) for (let i = 0; i < rp.uses.t.length; i++) {
+      if (rp.uses.t[i] < a || rp.uses.t[i] >= b || !me.has(rp.uses.who[i])) continue;
+      const w = rp.whats[rp.uses.what[i]] || {}; if (out.has(w.skill) || mode === "done" || mode === "healing") get(w.skill).casts++;
+    }
+    return out;
+  }
+  // click a header to sort by it (numbers by value, the first column by name); again to turn it round
+  function sortable(table) {
+    const ths = [...table.tHead.rows[0].cells];
+    ths.forEach((th, c) => {
+      th.classList.add("sortable"); th.tabIndex = 0; th.setAttribute("aria-sort", "none");
+      const go = () => {
+        const dir = th.getAttribute("aria-sort") === "descending" ? 1 : -1;
+        ths.forEach((x) => x.setAttribute("aria-sort", "none")); th.setAttribute("aria-sort", dir < 0 ? "descending" : "ascending");
+        const val = (tr) => { const tc = tr.cells[c]; const v = tc && (tc.dataset.v ?? tc.textContent); const n = parseFloat(String(v).replace(/[^\d.\-]/g, "")); return c && !isNaN(n) ? n : String(v).toLowerCase(); };
+        const body = table.tBodies[0];
+        [...body.rows].sort((x, y) => { const a = val(x), b = val(y); return (a > b ? 1 : a < b ? -1 : 0) * dir; }).forEach((tr) => body.append(tr));
+      };
+      th.addEventListener("click", go); th.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+    });
+    return table;
+  }
+  function playerDetail(log, mode, r, rp = null, span = null) {
     const box = el("div", { class: "pd" });
     const skills = (r.skills || []).slice().sort((a, b) => b.amount - a.amount);
     const tot = r.amount || 1;
     const charged = mode === "done" && skills.some((x) => x.charged);
+    const [sa, sb] = span || [0, log.secs || 1], secsIn = Math.max(1, sb - sa);
+    const spread = skillSpread(log, rp, r.p, mode, sa, sb), hasCasts = mode !== "taken" && spread.size > 0;
     const t = el("table", { class: "sk" }, [el("thead", {}, [el("tr", {}, [
-      "Skill", "Amount", "%", "Hits", "Crit", "Avg", "Biggest",
+      "Skill", "Amount", "%", hasCasts ? "Casts" : null, hasCasts ? "Avg cast" : null, "Hits", "Crit", "Avg", "Biggest", mode === "taken" ? null : mode === "done" ? "DPS" : "HPS",
       mode === "done" ? "Back" : null, charged ? "Full charge" : null].filter(Boolean).map((h, i) => el("th", { class: i ? "n" : "", text: h,
         title: h === "Crit" ? "Hits that always crit (from what was picked in the skill) are left out" : "" })))])]);
     const tb = el("tbody");
+    const tipOf = (s) => { const x = spread.get(s.skill); if (!x) return null;
+      const row = (k, g) => g.n ? `<tr><td>${k}</td><td>${num(g.n)}</td><td>${num(g.min)}</td><td>${num(g.max)}</td><td>${num(g.sum / g.n)}</td></tr>` : "";
+      return `<div class="tt">${esc(s.name || "Skill")}</div><table class="tt-t"><tr><th></th><th>Count</th><th>Min</th><th>Max</th><th>Avg</th></tr>${row("Hit", x.hit)}${row("Crit", x.crit)}</table>`
+        + (x.casts ? `<div class="row">${num(x.casts)} casts · ${num(s.amount / x.casts)} a cast · ${(x.casts / (secsIn / 60)).toFixed(1)} a minute</div>` : ""); };
     for (const s of skills) {
-      tb.append(el("tr", {}, [
+      const tip = tipOf(s);
+      tb.append(el("tr", tip ? { onpointermove: (e) => DMtip.show(e, tip), onpointerleave: () => DMtip.hide() } : {}, [
         el("td", {}, [el("div", { class: "sk-nm" }, [skillPic(s.skill), el("span", { text: s.name || `Skill ${s.skill}` })]),
           el("div", { class: "sk-bar" }, [el("span", { style: `width:${(s.amount / tot) * 100}%` })])]),
         el("td", { class: "n", text: num(s.amount) }),
-        el("td", { class: "n", text: pct(s.amount, tot) }),
-        el("td", { class: "n", text: num(s.hits) + (s.ticks ? ` +${s.ticks}` : "") }),
+        el("td", { class: "n", text: pct(s.amount, tot), "data-v": s.amount }),
+        hasCasts ? el("td", { class: "n", text: (spread.get(s.skill) || {}).casts ? num(spread.get(s.skill).casts) : "—" }) : null,
+        hasCasts ? el("td", { class: "n", text: (spread.get(s.skill) || {}).casts ? num(s.amount / spread.get(s.skill).casts) : "—", title: "Amount per cast" }) : null,
+        el("td", { class: "n", text: num(s.hits) + (s.ticks ? ` +${s.ticks}` : ""), "data-v": s.hits + (s.ticks || 0) }),
         el("td", { class: "n", text: s.sureHits ? (s.hits > s.sureHits ? pct(s.crits - (s.sureCrits || 0), s.hits - s.sureHits) : "always") : pct(s.crits, s.hits),
           title: s.sureHits ? `${s.sureHits} of ${s.hits} hits always crit; this is the rest` : "" }),
         el("td", { class: "n", text: num(s.amount / Math.max(1, s.hits + s.ticks)) }),
         el("td", { class: "n", text: num(s.biggest) }),
+        mode === "taken" ? null : el("td", { class: "n b", text: short(s.amount / secsIn) }),
         mode === "done" ? el("td", { class: "n", text: pct(s.back, s.hits) }) : null,
         charged ? el("td", { class: "n", text: s.charged ? pct(s.full, s.charged) : "", title: s.charged ? `${s.full} of ${s.charged} charged hits fully charged` : "" }) : null,
       ]));
     }
-    t.append(tb);
+    t.append(tb); sortable(t);
     const left = el("div", {}, [el("h4", { text: "Skills" }), skills.length ? el("div", { class: "sk-wrap" }, [t]) : el("p", { class: "muted", text: "No skills recorded." })]);
 
     const side = el("div", { class: "pd-side" });
@@ -845,8 +959,26 @@
     }
     return el("div", { class: "dl-wrap" }, [svg, el("div", { class: "dl-ax" }, [el("span", { text: `${a.toFixed(0)}s` }), el("span", { text: "death" })])]);
   }
-  function deathCard(log, d, id) {
+  // WCL's "Over": how long the death took, from the last time they were near full health; "1-Shot" from (near) full
+  function deathOver(lines) {
+    const hits = lines.filter((l) => !l.heal); if (!hits.length) return null;
+    let k = -1; lines.forEach((l, i) => { if (l.health >= 900) k = i; });
+    const rest = lines.slice(k + 1).filter((l) => !l.heal);
+    if (k >= 0 && rest.length <= 1) return "1-Shot";
+    const from = rest.length ? rest[0].at : hits[0].at;
+    return `${(-from).toFixed(1)}s`;
+  }
+  function lastHits(lines, n = 3) {  // the last few hits by name, repeats merged: "Drana Wave (x2)"
+    const out = [];
+    for (const l of lines.filter((x) => !x.heal).reverse()) {
+      const name = l.what || "?", o = out.find((x) => x.name === name);
+      if (o) o.n++; else if (out.length < n) out.push({ name, n: 1, skill: l.skill }); else break;
+    }
+    return out;
+  }
+  function deathCard(log, d, id, rp = null) {
     const card = el("div", { class: "death" });
+    const L0 = d.lines || [], over = deathOver(L0), last3 = lastHits(L0);
     const head = el("button", { class: "death-hd", "aria-expanded": "false" }, [
       el("span", { class: "t", text: clock(d.at) }),
       el("span", { class: "x", text: "✕" }),
@@ -854,6 +986,8 @@
       el("span", { class: "by" }, [d.reason === 2 || d.reason === 4 ? `died from ${DEATH_WHY[d.reason]}` : `killed by ${d.what || "something"}`,
         ...(d.killerP != null ? [" (", whoEl(log, d.killerP), ")"] : d.killer && d.killer !== "???" ? [" (", mobPic(d.killer), d.killer, ")"] : [])]),
       el("span", { class: "spacer" }),
+      last3.length ? el("span", { class: "d-last", title: "The last hits" }, last3.map((h) => el("span", { class: "d-hit" }, [skillPic(h.skill, false), `${h.name}${h.n > 1 ? ` (x${h.n})` : ""}`]))) : null,
+      over ? el("span", { class: "d-over" + (over === "1-Shot" ? " one" : ""), title: "How long the death took, from near full health" }, [over]) : null,
       el("span", { class: "more", text: "Recap ▾" }),
     ]);
     const body = el("div", { class: "recap" }), L = d.lines || [];
@@ -867,17 +1001,54 @@
         id && log.replay ? el("a", { class: "btn sm", href: `#/log/${id}/replay/${Math.max(0, d.at - 8).toFixed(1)}?u=${d.p}`, title: "Watch the 8 s before, following them" }, ["▶ Watch"]) : null]),
         deathLine(L));
     }
-    for (const l of L) {
-      const src = l.p != null ? who(log, l.p).name : l.who || "?";
-      const hp = Math.max(0, Math.min(1000, l.health));
-      body.append(el("div", { class: "rl" + (l.heal ? " heal" : "") }, [
+    // what they had: their last guard skill, and (from the replay) the buffs up on them as they died
+    const guard = (log.meter.guards || []).filter((g) => g.p === d.p && g.at <= d.at).pop();
+    const ups = [];
+    if (rp && rp.auras) {
+      const k = rp.units.findIndex((u) => u.p === d.p && u.kind <= 1), A = rp.auras;
+      for (let i = 0; i < A.from.length; i++) if (A.on[i] === k && !A.bad[i] && A.from[i] <= d.at && A.to[i] >= d.at - 0.2) ups.push(rp.whats[A.what[i]] || {});
+    }
+    if (guard || ups.length) body.append(el("div", { class: "dl-had" }, [
+      el("span", { class: "muted", text: "Last guard skill " }), el("b", { text: guard ? `${guard.name} ${(guard.at - d.at).toFixed(1)}s` : "none seen" }),
+      ups.length ? el("span", { class: "dl-ups" }, [el("span", { class: "muted", text: "Up when they died " }), ...ups.slice(0, 10).map((w) =>
+        el("span", { class: "dl-up", title: w.name || "?" }, [skillPic(w.skill, false) || el("i", { text: (w.name || "?")[0] })]))]) : null]));
+    // the lines: heals in a row folded into one ("Multiple heals (3)"), which opens; or as sentences
+    const rows = el("div", { class: "rl-rows" }), text = el("div", { class: "rl-text", hidden: "" });
+    const line = (l, cls = "") => {
+      const src = l.p != null ? who(log, l.p).name : l.who || "?", hp = Math.max(0, Math.min(1000, l.health));
+      return el("div", { class: "rl" + (l.heal ? " heal" : "") + cls }, [
         el("span", { class: "t", text: `${l.at.toFixed(1)}s` }),
-        el("span", { class: "nm", text: `${l.what || "?"}` }),
+        el("span", { class: "nm" }, [skillPic(l.skill, false), `${l.what || "?"}`]),
         el("span", { class: "src", text: l.heal ? `from ${src}` : src }),
         el("span", { class: "amt", text: `${l.heal ? "+" : "−"}${num(l.amount)}${l.crit ? " crit" : ""}` }),
         el("span", { class: "hpbar", title: `${(hp / 10).toFixed(1)}% health after` }, [el("span", { style: `width:${hp / 10}%` })]),
-        el("span", { class: "hpn", text: `${(hp / 10).toFixed(0)}%` }),
-      ]));
+        el("span", { class: "hpn", text: `${(hp / 10).toFixed(0)}%` })]);
+    };
+    for (let i = 0; i < L.length; ) {
+      let j = i; while (j < L.length && L[j].heal) j++;
+      if (j - i >= 2) {  // heals in a row: one line, which opens into each
+        const run = L.slice(i, j), sum = run.reduce((x, l) => x + l.amount, 0), last = run[run.length - 1], hp = Math.max(0, Math.min(1000, last.health));
+        const kids = run.map((l) => line(l, " sub")); kids.forEach((k) => { k.hidden = true; });
+        const fold = el("button", { class: "rl heal fold", "aria-expanded": "false", onclick: () => {
+          const on = fold.getAttribute("aria-expanded") !== "true"; fold.setAttribute("aria-expanded", String(on)); kids.forEach((k) => { k.hidden = !on; }); } }, [
+          el("span", { class: "t", text: `${run[0].at.toFixed(1)}s` }), el("span", { class: "nm", text: `Multiple heals (${run.length}) ▸` }),
+          el("span", { class: "src", text: [...new Set(run.map((l) => (l.p != null ? who(log, l.p).name : l.who || "?")))].join(", ") }),
+          el("span", { class: "amt", text: `+${num(sum)}` }),
+          el("span", { class: "hpbar" }, [el("span", { style: `width:${hp / 10}%` })]), el("span", { class: "hpn", text: `${(hp / 10).toFixed(0)}%` })]);
+        rows.append(fold, ...kids); i = j;
+      } else { rows.append(line(L[i])); i++; }
+    }
+    for (const l of L) {  // the same, as sentences
+      const src = l.p != null ? who(log, l.p).name : l.who || "?";
+      text.append(el("p", { class: l.heal ? "heal" : "" }, [el("span", { class: "t", text: `${l.at.toFixed(1)}s ` }),
+        l.heal ? `${src}'s ${l.what || "heal"} healed them for ${num(l.amount)}${l.crit ? " (crit)" : ""}, to ${(l.health / 10).toFixed(0)}%.`
+          : `${src}'s ${l.what || "hit"} hit them for ${num(l.amount)}${l.crit ? " (crit)" : ""}, leaving ${(Math.max(0, l.health) / 10).toFixed(0)}%.`]));
+    }
+    text.append(el("p", { class: "dead-l", text: `0.0s ${who(log, d.p).name} died.` }));
+    if (L.length) {
+      const tv = el("button", { class: "btn sm rl-tv", text: "Text view", "aria-pressed": "false", onclick: () => {
+        const on = text.hidden; text.hidden = !on; rows.hidden = on; tv.setAttribute("aria-pressed", String(on)); tv.textContent = on ? "Table view" : "Text view"; } });
+      body.append(el("div", { class: "rl-bar" }, [tv]), rows, text);
     }
     head.addEventListener("click", () => {
       const on = card.classList.toggle("open");
@@ -954,6 +1125,9 @@
     const followBtn = el("button", { class: "btn sm", "aria-pressed": "false", title: "Keep the selected one in the middle", text: "Follow" });
     const fitBtn = el("button", { class: "btn sm", title: "Back to where the fight is (wheel out for the whole room)", text: "Fit" });
     const atLink = el("a", { class: "btn sm", title: "The report's events around this moment", text: "Events here ›" });
+    const layerBox = el("div", { class: "seg rp-layers", role: "group", "aria-label": "Show on the map" }, [["names", "Names"], ["trails", "Trails"], ["effects", "Mechanics"], ["debuffs", "Debuffs"]].map(([k, label]) =>
+      el("button", { class: "seg-b on", "aria-pressed": "true", text: label, onclick: (e) => { layers[k] = !layers[k]; e.currentTarget.classList.toggle("on", layers[k]);
+        e.currentTarget.setAttribute("aria-pressed", String(layers[k])); if (!playing) frame(performance.now()); } })));
     const jumps = el("div", { class: "rp-jumps" }, [
       ...(log.deaths || []).map((d) => ({ at: d.at, b: el("button", { class: "rp-jump dead", title: `${who(log, d.p).name} died: watch from 5 s before`,
         "data-at": Math.max(0, d.at - 5), onclick: () => { const k = U.findIndex((u) => u.p === d.p); if (k >= 0 && k !== sel) select(k); seek(d.at - 5); } }, [`✕ ${clock(d.at)} ${who(log, d.p).name}`]) })),
@@ -962,7 +1136,7 @@
 
     view.append(el("div", { class: "panel rp" }, [
       el("div", { class: "bd" }, [
-        el("div", { class: "transport" }, [playBtn, clockEl, speeds, el("span", { class: "spacer" }), followBtn, fitBtn, atLink]),
+        el("div", { class: "transport" }, [playBtn, clockEl, speeds, el("span", { class: "spacer" }), layerBox, followBtn, fitBtn, atLink]),
         scrub, jumps,
         el("div", { class: "rp-grid" }, [el("div", { class: "rp-stage" }, [canvas]), side]),
         el("div", { class: "legend" }, [
@@ -1055,8 +1229,35 @@
       const d = doneBy[H.who[i]]; d.t.push(H.t[i]); d.c.push((d.c.length ? d.c[d.c.length - 1] : 0) + H.amount[i]);
     }
     const doneAt = (k, t) => { const d = doneBy[k], i = bs(d.t, t); return i < 0 ? 0 : d.c[i]; };
+    // the side meter (as WCL's replay meter): damage done, taken or healing done, from the pull to now
+    const sumOf = (kind, side) => { const m = U.map(() => ({ t: [], c: [] }));
+      for (let i = 0; i < H.t.length; i++) { const k = side === "to" ? H.to[i] : H.who[i]; if (H.kind[i] === kind && k !== NOBODY && m[k]) { const d = m[k]; d.t.push(H.t[i]); d.c.push((d.c.length ? d.c[d.c.length - 1] : 0) + H.amount[i]); } }
+      return m; };
+    const METERS = { done: { by: doneBy, label: "Done", rate: "DPS" }, taken: { by: sumOf(2, "to"), label: "Taken", rate: "DTPS" }, healing: { by: sumOf(1, "who"), label: "Healing", rate: "HPS" } };
+    let meter = "done", order = "";
+    const sumAt = (k, t) => { const d = METERS[meter].by[k], i = bs(d.t, t); return i < 0 ? 0 : d.c[i]; };
+    // what each unit has on it that hurts: debuff icons over them on the map
+    const BAD = []; { const Au = rp.auras || { from: [] }; for (let i = 0; i < Au.from.length; i++) if (Au.bad[i]) BAD.push(i); }
+    const pics = new Map();
+    const picOf = (skill) => {
+      const fam = Math.floor(+skill / 10000) * 10000; if (!GAME.skills.has(fam)) return null;
+      if (!pics.has(fam)) { const im = new Image(); im.decoding = "async"; im.src = `assets/game/skill/${fam}.webp`; im.onload = () => { if (!playing) frame(performance.now()); }; pics.set(fam, im); }
+      const im = pics.get(fam); return im.complete && im.naturalWidth ? im : null;
+    };
+    const layers = { names: true, trails: true, effects: true, debuffs: true };
     const deaths = log.deaths || [];
     const party = U.map((u, k) => ({ u, k })).filter((x) => x.u.kind === 0);
+    const others = U.map((u, k) => ({ u, k })).filter((x) => x.u.kind === 1 || x.u.kind === 3 || x.u.kind === 5);  // foes, adds, the boss's objects
+    // what a unit is casting now, from the marks: { name, f (0-1), left, stopped }
+    function castOf(k, t) {
+      let best = null;
+      for (let i = Math.max(0, bs(M.t, t - 15)); i < M.t.length && M.t[i] <= t; i++) {
+        if (M.who[i] !== k || M.kind[i] === 0 || M.kind[i] === 2 || !(M.secs[i] > .05)) continue;
+        const end = M.t[i] + M.secs[i], stopped = M.kind[i] === 3 && t > end;
+        if (t <= end || (stopped && t < end + 1.2)) best = { name: whatName(M.what[i]), f: Math.min(1, (t - M.t[i]) / M.secs[i]), left: Math.max(0, end - t), stopped };
+      }
+      return best;
+    }
 
     // -- side: party list with health + damage so far
     const rowsEl = party.map(({ u, k }) => {
@@ -1066,8 +1267,12 @@
       return { r, hp: hp.firstChild, dn, k, u };
     });
     const selBox = el("div", { class: "rp-unit", hidden: "" });
-    side.append(el("div", { class: "rp-boss" }), selBox, el("h4", { text: "Party" }), ...rowsEl.map((x) => x.r));
+    const meterSeg = el("div", { class: "seg rp-mseg", role: "group", "aria-label": "Meter" }, Object.entries(METERS).map(([k, m]) =>
+      el("button", { class: "seg-b" + (k === meter ? " on" : ""), text: m.label, onclick: () => { meter = k; order = ""; for (const b of meterSeg.children) b.classList.toggle("on", b.textContent === m.label); readout(); } })));
+    const partyBox = el("div", { class: "rp-party" }, rowsEl.map((x) => x.r));
+    side.append(el("div", { class: "rp-boss" }), selBox, el("div", { class: "rp-mhd" }, [el("h4", { text: "Party" }), meterSeg]), partyBox);
     const bossBox = side.firstChild;
+    const foeBox = el("div", { class: "rp-foes" }); bossBox.after(foeBox);
 
     // -- drawing
     const css = () => { const s = getComputedStyle(document.documentElement); const g = (n) => s.getPropertyValue(n).trim(); return {
@@ -1127,7 +1332,7 @@
       g.fillText("5 m grid", 8, Hc - 8);
 
       // ground hazards
-      for (const u of U) if (u.kind === 4 && t >= u.from && t <= u.to) {
+      if (layers.effects) for (const u of U) if (u.kind === 4 && t >= u.from && t <= u.to) {
         const p = place(u, t); if (!p) continue;
         const r = 4 * scale;
         g.save(); g.beginPath(); g.arc(sx(p[0]), sy(p[1]), r, 0, Math.PI * 2); g.clip();
@@ -1138,7 +1343,7 @@
         label(g, u.name, sx(p[0]), sy(p[1]) + r + 12, C.deadly);
       }
       // movement trails: the last 3 s (8 s for the selected one), fading out
-      for (const { u } of party) {
+      if (layers.trails) for (const { u } of party) {
         const k = U.indexOf(u), back = k === sel ? 8 : 3, P = u.path; if (!P.t.length || t < u.from) continue;
         const cc = C.cls[u.cls] || C.accent, i0 = Math.max(0, bs(P.t, t - back)), i1 = bs(P.t, t);
         let px = null, py = null;
@@ -1153,7 +1358,7 @@
       }
       // what the boss does, where: marked areas, casts aimed along its facing or around itself
       const bp = boss >= 0 ? place(U[boss], t) : null;
-      for (let i = Math.max(0, bs(M.t, t - 15)); i < M.t.length && M.t[i] <= t; i++) {
+      if (layers.effects) for (let i = Math.max(0, bs(M.t, t - 15)); i < M.t.length && M.t[i] <= t; i++) {
         if (i < 0) continue;
         const a = M.t[i], len = M.secs[i] > .05 ? M.secs[i] : 0, since = t - a, part = len ? Math.min(1, since / len) : 1, late = since - len;
         const kind = M.kind[i], isBoss = U[M.who[i]] && U[M.who[i]].kind === 2;
@@ -1236,6 +1441,31 @@
         if (cst) { g.lineWidth = 3; g.strokeStyle = cst.big ? C.deadly : C.danger; g.beginPath(); g.arc(x, y, R + 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cst.f); g.stroke(); }
         label(g, `${U[boss].name} ${hpv >= 0 ? (hpv / 10).toFixed(1) + "%" : ""}`, x + R + 14, y + 4, C.ink, true, "left");
       }
+      // the other side: adds as squares, enemy players as red-ringed circles, the boss's objects as diamonds; health under each
+      for (const { u, k } of others) {
+        if (t < u.from || t > u.to + 3) continue;
+        const p = place(u, t); if (!p) continue;
+        const x = sx(p[0]), y = sy(p[1]), hpv = health(u, t), dead = hpv === 0, gone = t > u.to ? (t - u.to) / 3 : 0;
+        g.globalAlpha = dead ? .45 * (1 - gone) : 1;
+        if (u.kind === 3) {
+          const r = 10; g.fillStyle = "#24161a"; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+          g.lineWidth = 2; g.strokeStyle = k === sel ? C.accent : C.deadly; g.strokeRect(x - r, y - r, 2 * r, 2 * r);
+          g.fillStyle = C.deadly; g.font = "700 9px system-ui, sans-serif"; g.textAlign = "center"; g.fillText(dead ? "✕" : (u.name || "?").slice(0, 2), x, y + 3);
+          if (!dead && hpv >= 0) { g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(x - r, y + r + 2, 2 * r, 3); g.fillStyle = C.up; g.fillRect(x - r, y + r + 2, (2 * r * hpv) / 1000, 3); }
+        } else if (u.kind === 1) {
+          g.beginPath(); g.arc(x, y, 10, 0, Math.PI * 2); g.fillStyle = C.cls[u.cls] || C.faint; g.fill();
+          g.lineWidth = 2.5; g.strokeStyle = C.deadly; g.stroke();
+          if (!dead && hpv >= 0) { g.beginPath(); g.arc(x, y, 14, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * hpv) / 1000); g.strokeStyle = C.up; g.lineWidth = 2; g.stroke(); }
+        } else {
+          g.beginPath(); g.moveTo(x, y - 9); g.lineTo(x + 9, y); g.lineTo(x, y + 9); g.lineTo(x - 9, y); g.closePath();
+          g.fillStyle = "rgba(240,168,78,.25)"; g.fill(); g.lineWidth = 1.5; g.strokeStyle = C.danger; g.stroke();
+        }
+        const c = castOf(k, t);
+        if (c && !c.stopped) { g.beginPath(); g.arc(x, y, 17, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * c.f); g.strokeStyle = C.danger; g.lineWidth = 2.5; g.stroke(); }
+        g.globalAlpha = 1;
+        placed.push({ l: x - 12, r: x + 12, t: y - 12, b: y + 12 });
+        if (layers.names || k === sel) label(g, c ? `${u.name || "?"} · ${c.stopped ? "interrupted" : c.name}` : u.name || "", x, y + 24, c && c.stopped ? C.faint : C.deadly);
+      }
       // players: the dead underneath the living
       const order = party.slice().sort((a, b) => (health(b.u, t) === 0) - (health(a.u, t) === 0));
       for (const { u } of order) {
@@ -1257,7 +1487,17 @@
           g.fillText(dead ? "✕" : ABBR[u.cls] || "?", x, y + 3.5);
         }
         const w = who(log, u.p);
-        label(g, w.name, x, y + 26, dead ? C.deadly : C.ink, u.self);
+        if (layers.names || U.indexOf(u) === sel) label(g, w.name, x, y + 26, dead ? C.deadly : C.ink, u.self);
+        if (layers.debuffs && !dead) {  // what's on them that hurts: its icon over them, ringed, with the seconds left
+          const k = U.indexOf(u), on = BAD.filter((i) => rp.auras.on[i] === k && rp.auras.from[i] <= t && rp.auras.to[i] > t).slice(0, 3);
+          on.forEach((i, j) => {
+            const ix = x - ((on.length - 1) * 16) / 2 + j * 16, iy = y - 26, im = picOf((rp.whats[rp.auras.what[i]] || {}).skill);
+            g.fillStyle = "#1a0f10"; g.fillRect(ix - 7, iy - 7, 14, 14);
+            if (im) g.drawImage(im, ix - 7, iy - 7, 14, 14); else { g.fillStyle = C.deadly; g.fillRect(ix - 4, iy - 4, 8, 8); }
+            g.strokeStyle = C.deadly; g.lineWidth = 1.5; g.strokeRect(ix - 7, iy - 7, 14, 14);
+            placed.push({ l: ix - 8, r: ix + 8, t: iy - 8, b: iy + 8 });
+          });
+        }
       }
       if (sel >= 0) {  // the selected one: a ring, and lines to what it hit in the last second
         const p = place(U[sel], t);
@@ -1326,15 +1566,29 @@
         if (cast) bossBox.append(el("div", { class: "rp-cast" + (cast.big ? " big" : "") }, [el("span", { class: "rp-cast-f", style: `width:${(100 * (t - cast.at)) / cast.secs}%` }),
           el("span", { class: "rp-cast-n", text: cast.name || "Casting" }), el("span", { class: "rp-cast-s", text: `${(cast.at + cast.secs - t).toFixed(1)}s` })]));
       }
+      {  // the other enemies up now: health and what they're casting ("Interrupted" when it was stopped)
+        const up = others.filter(({ u }) => u.kind !== 5 && t >= u.from && t <= u.to + 3);
+        foeBox.replaceChildren(...(up.length ? [el("h4", { text: `Enemies ${up.length}` })] : []), ...up.slice(0, 10).map(({ u, k }) => {
+          const v = health(u, t), c = castOf(k, t);
+          return el("button", { class: "rp-foe" + (v === 0 ? " dead" : "") + (k === sel ? " on" : ""), onclick: () => select(k), title: "Select" }, [
+            el("div", { class: "rp-bn" }, [el("span", { class: "rp-foe-n", text: u.name || (u.kind === 1 ? "Enemy player" : "Add") }), el("span", { class: "n", text: v === 0 ? "Dead" : v >= 0 ? `${(v / 10).toFixed(0)}%` : "" })]),
+            el("div", { class: "rp-hp foe" }, [el("span", { style: `width:${Math.max(0, v) / 10}%` })]),
+            c ? el("div", { class: "rp-cast sm" + (c.stopped ? " stopped" : "") }, [el("span", { class: "rp-cast-f", style: `width:${c.f * 100}%` }),
+              el("span", { class: "rp-cast-n", text: c.name }), el("span", { class: "rp-cast-s", text: c.stopped ? "Interrupted" : `${c.left.toFixed(1)}s` })]) : null]);
+        }));
+      }
       atLink.setAttribute("href", `#/log/${id}?view=events&from=${Math.max(0, t - 5).toFixed(1)}&to=${Math.min(secs, t + 5).toFixed(1)}`);
       selCard();
-            for (const x of rowsEl) {
-        const v = health(x.u, t), d = doneAt(x.k, t);
+            const vals = rowsEl.map((x) => sumAt(x.k, t)), all = vals.reduce((a, b) => a + b, 0) || 1;
+      rowsEl.forEach((x, i) => {
+        const v = health(x.u, t), d = vals[i];
         x.hp.style.width = `${Math.max(0, v) / 10}%`;
         x.r.classList.toggle("dead", v === 0);
-        x.dn.textContent = short(d);
-        
-      }
+        x.dn.textContent = d ? `${short(d)} · ${Math.round((d / all) * 100)}%` : "—";
+        x.r.title = `${short(d)} ${METERS[meter].label.toLowerCase()} (${short(d / Math.max(1, t))} ${METERS[meter].rate}, ${((d / all) * 100).toFixed(0)}%) · click to select`;
+      });
+      const ord = rowsEl.map((x, i) => [i, vals[i]]).sort((a, b) => b[1] - a[1]).map((a) => a[0]);  // the biggest first, as it goes
+      if (ord.join() !== order) { order = ord.join(); partyBox.append(...ord.map((i) => rowsEl[i].r)); }
       const key = Math.floor(t * 2);
       if (key !== lastFeedAt) { lastFeedAt = key; fillFeed(); }
     }
@@ -1508,6 +1762,70 @@
       r.setAttribute("y", 1); r.setAttribute("height", H - 2); r.setAttribute("class", "tk"); svg.append(r);
     }
     return svg;
+  }
+  // WCL's Timelines: lanes against time. The raid: a lane a player, their casts as icons; one player: a lane a skill, then
+  // their buffs and debuffs as bars. The boss's casts on top, deaths as red lines. Scrolls sideways; zoom changes px a second.
+  function timelineView(log, rp, a, b, src, id) {
+    const U = rp.units, C = rp.uses, A = rp.auras || { from: [] };
+    let pxs = 18;
+    const wrap = el("div", { class: "tlv" }), tools = el("div", { class: "tlv-tools" }), scroller = el("div", { class: "tlv-scroll" });
+    const zoom = (f) => { pxs = Math.max(4, Math.min(80, pxs * f)); draw(); };
+    tools.append(el("span", { class: "muted", text: "Zoom" }), el("button", { class: "btn sm", text: "−", "aria-label": "Zoom out", onclick: () => zoom(1 / 1.5) }),
+      el("button", { class: "btn sm", text: "+", "aria-label": "Zoom in", onclick: () => zoom(1.5) }), el("span", { class: "muted tlv-hint", text: "Ctrl + wheel zooms, Shift + wheel scrolls; click a mark to watch it in the replay" }));
+    wrap.append(tools, scroller);
+    const me = (p) => new Set(U.map((u, k) => (u.p === p && u.kind <= 1 ? k : -1)).filter((k) => k >= 0));
+    function lanes() {
+      const out = [];
+      const boss = (log.meter.casts || []).filter((c) => c.at + (c.secs || 0) >= a && c.at <= b);
+      out.push({ name: "Boss", cls: "boss", marks: boss.map((c) => ({ at: c.at, len: c.secs || 0, name: c.name, big: c.big })) });
+      if (src == null) {
+        for (const pl of log.players.map((_, k) => k)) {
+          const ks = me(pl), marks = [];
+          for (let i = 0; i < C.t.length; i++) if (C.t[i] >= a && C.t[i] <= b && ks.has(C.who[i])) { const w = rp.whats[C.what[i]] || {}; marks.push({ at: C.t[i], skill: w.skill, name: w.name }); }
+          out.push({ name: who(log, pl).name, p: pl, marks });
+        }
+      } else {
+        const ks = me(src), by = new Map();
+        for (let i = 0; i < C.t.length; i++) if (C.t[i] >= a && C.t[i] <= b && ks.has(C.who[i])) {
+          const w = rp.whats[C.what[i]] || {}, key = w.name || "?";
+          (by.get(key) || by.set(key, { name: key, skill: w.skill, marks: [] }).get(key)).marks.push({ at: C.t[i], skill: w.skill, name: w.name });
+        }
+        out.push(...[...by.values()].sort((x, y) => y.marks.length - x.marks.length).map((l) => ({ name: l.name, skill: l.skill, marks: l.marks })));
+        const au = new Map();
+        for (let i = 0; i < A.from.length; i++) if (ks.has(A.on[i]) && A.to[i] >= a && A.from[i] <= b) {
+          const w = rp.whats[A.what[i]] || {}, key = (A.bad[i] ? "1" : "0") + (w.name || "?");
+          (au.get(key) || au.set(key, { name: w.name || "?", skill: w.skill, bad: A.bad[i], bars: [] }).get(key)).bars.push([Math.max(a, A.from[i]), Math.min(b, A.to[i])]);
+        }
+        out.push(...[...au.values()].sort((x, y) => x.bad - y.bad).map((l) => ({ name: l.name, skill: l.skill, aura: l.bad ? "bad" : "good", bars: l.bars })));
+      }
+      return out;
+    }
+    function draw() {
+      const W = Math.max(600, (b - a) * pxs), L = lanes(), X = (t) => (t - a) * pxs;
+      const ruler = el("div", { class: "tlv-ruler", style: `width:${W}px` });
+      const step = pxs >= 40 ? 1 : pxs >= 14 ? 5 : pxs >= 6 ? 10 : 30;
+      for (let t = Math.ceil(a / step) * step; t <= b; t += step) ruler.append(el("span", { class: t % (step * 2) === 0 ? "maj" : "", style: `left:${X(t)}px`, text: t % (step * 2) === 0 ? clock(t) : "" }));
+      const names = el("div", { class: "tlv-names" }, [el("div", { class: "tlv-nm tlv-rh" }),
+        ...L.map((l) => el("div", { class: "tlv-nm" + (l.cls ? ` ${l.cls}` : "") + (l.aura ? ` ${l.aura}` : ""), style: l.p != null ? ccStyle(CLASSES[who(log, l.p).cls]) || null : null, title: l.name },
+          [l.skill != null ? skillPic(l.skill, false) : null, el("span", { text: l.name })]))]);
+      const body = el("div", { class: "tlv-body", style: `width:${W}px` }, [ruler]);
+      for (const d of log.deaths || []) if (d.at >= a && d.at <= b) body.append(el("span", { class: "tlv-death", style: `left:${X(d.at)}px`, title: `${who(log, d.p).name} died at ${clock(d.at)}` }));
+      for (const l of L) {
+        const lane = el("div", { class: "tlv-lane" + (l.cls ? ` ${l.cls}` : "") });
+        if (l.bars) for (const [x0, x1] of l.bars) lane.append(el("span", { class: `tlv-bar ${l.aura}`, style: `left:${X(x0)}px;width:${Math.max(2, X(x1) - X(x0))}px`, title: `${l.name}: ${clock(x0)} – ${clock(x1)}` }));
+        for (const m of l.marks || []) {
+          const go = el("a", { class: "tlv-m" + (l.cls === "boss" ? (m.big ? " big" : "") + " cast" : ""), href: `#/log/${id}/replay/${Math.max(0, m.at - 2).toFixed(1)}${l.p != null ? `?u=${l.p}` : ""}`,
+            style: `left:${X(m.at)}px${l.cls === "boss" ? `;width:${Math.max(6, m.len * pxs)}px` : ""}`, title: `${clock(m.at)} ${m.name || "?"}` },
+            l.cls === "boss" ? [el("span", { text: m.name || "" })] : [skillPic(m.skill, false) || el("i", { text: (m.name || "?").slice(0, 2) })]);
+          lane.append(go);
+        }
+        body.append(lane);
+      }
+      scroller.replaceChildren(el("div", { class: "tlv-grid" }, [names, el("div", { class: "tlv-track" }, [body])]));
+    }
+    scroller.addEventListener("wheel", (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 1.25 : 0.8); } }, { passive: false });
+    draw();
+    return wrap;
   }
   function castsView(log, rp, a, b, open, toggle) {
     const C = rp.uses, by = new Map(), mins = Math.max(1 / 60, (b - a) / 60);
