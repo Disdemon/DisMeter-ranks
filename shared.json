@@ -1,5 +1,5 @@
 {
- "built": "2026-12-15T18:08:52Z",
+ "built": "2026-12-15T22:17:03Z",
  "files": {
   "shared/2100003.json.gz": "0dd4e155ab1efb42bae705c2c58b62fe314fad4746570d65afed8d83df8a033d",
   "shared/2100077.json.gz": "74a3c3f5316f6d20030d33c83ef499dec70deb3f12332c3418092ae2c93406dd",
@@ -31,8 +31,8 @@
   "shared/2320104.json.gz": "bb832a8800c11b94f2cca4c1f361dc863a70bd4880f9bf0f23ec83d10ea84f8e",
   "shared/2320108.json.gz": "d532fd84e169800f6dd64addb9da7177e0b204da3eee38fdf5de87a8421b52e7",
   "shared/2320171.json.gz": "3ee6b80cc381e5fbe80a9ce292fe041c3dfa99bfcfd4388214cd3c2098148e8a",
-  "shared/2320206.json.gz": "9ced67523be26c1459352adffaf781eac030deda0fcde8b1c15bdb6b1fe2ae3f",
-  "shared/2320207.json.gz": "1f080c0a50d726a7f2d56b0ada38564651a04f85755e7e79cb132dbd93ce1ff7",
+  "shared/2320206.json.gz": "e17cdf7cc7f505714a1daf7b2997d2a3f4d2d9f8b9e7e183a165399e73f28bdd",
+  "shared/2320207.json.gz": "a4c0d74b8317b83b9631d4e8612840a9bb9cab0786d38edd1c83828c8f8e3039",
   "shared/2320218.json.gz": "dadf518923eb6c0a3c7c55b3b8efeb8f2174ff70758672160ea6da9106992d0d",
   "shared/2320311.json.gz": "a5408fa2d612eec960e4ca4aa9cb903876f1ab5877bb83a89ed2eb5737e8ab12",
   "shared/2320312.json.gz": "7970618195870d969e1ef32bb5cd42f9b23a4f09fb107f1c7139d02afd3b12bd",
@@ -87,5 +87,5 @@
  },
  "format": "dismeter-shared-1",
  "key": "vigil-ranks-1",
- "sig": "L466QUdFwgUk6k5fafLgtCCH/3TcNzVtQyC02Im4tk30oTmPlW6bTnu4O+2LmAwIXipfQ/7VS3C2BdIM6/vRDw=="
+ "sig": "zuxkRin/iANO5GgnqJupZkJ1w/l6IZvU6QiY87uqzZ3AYHLq3utR/dErVZbwlG1EL118rV8RS6X5kE9yQl6TBA=="
 }
