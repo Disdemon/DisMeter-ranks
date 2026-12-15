@@ -88,6 +88,7 @@
       log.replay ? el("a", { class: "cta small", href: `#/log/${id}/replay` }, [
         el("span", { class: "ic", text: "▶" }), el("b", { text: "Watch replay" })]) : null,
     ]), log.boss.npc, log.map));
+    view.append(DMReport.nightStrip(id));
 
     const deaths = log.deaths || [];
     const tot = log.meter.total;

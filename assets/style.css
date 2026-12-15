@@ -1467,3 +1467,49 @@ a.db-boss:hover { text-decoration: none; background: var(--panel-2); }
   .db-tabs { flex-wrap: nowrap; overflow-x: auto; }
   .db-tabs .tab { white-space: nowrap; }
 }
+
+/* reports: a night of pulls (report.js) */
+.rp-track { position: relative; height: 34px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; }
+.rp-pull { position: absolute; top: 5px; bottom: 5px; border-radius: 4px; background: var(--faint); min-width: 4px; }
+.rp-pull.ok { background: var(--up); } .rp-pull.bad { background: var(--deadly); }
+.rp-pull:hover { outline: 2px solid var(--ink); outline-offset: 1px; }
+.rp-ticks { position: relative; height: 18px; margin-top: 6px; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.rp-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.rp-ticks span:first-child { transform: none; }
+.rp-key { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-left: auto; }
+.rp-sw { width: 10px; height: 10px; border-radius: 3px; background: var(--faint); margin-left: 6px; }
+.rp-sw.ok { background: var(--up); } .rp-sw.bad { background: var(--deadly); }
+.rp-bosses { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; margin-top: 18px; }
+.rp-bn { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 600; }
+.rp-bp { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; }
+.rp-facts { display: flex; gap: 22px; margin-bottom: 14px; }
+.rp-fact { display: grid; } .rp-fact b { font-size: 18px; font-variant-numeric: tabular-nums; } .rp-fact span { font-size: 12px; color: var(--muted); }
+.rp-chart { display: flex; gap: 8px; align-items: stretch; }
+.rp-y { font-size: 10.5px; color: var(--faint); align-self: flex-start; }
+.rp-tries { flex: 1; display: flex; align-items: flex-end; gap: 3px; height: 90px; border-bottom: 1px solid var(--line); }
+.rp-try { flex: 1 1 0; max-width: 28px; height: var(--h); border-radius: 4px 4px 0 0; background: color-mix(in oklab, var(--deadly) 65%, var(--panel-2)); }
+.rp-try.ok { background: var(--up); } .rp-try.off { background: var(--line); }
+.rp-try:hover { filter: brightness(1.25); }
+.rp-sp { margin-top: 18px; }
+.rp-scroll { overflow-x: auto; }
+.rp-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.rp-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 600; padding: 6px 8px; }
+.rp-table td { padding: 7px 8px; border-top: 1px solid color-mix(in oklab, var(--line) 55%, transparent); white-space: nowrap; }
+.rp-table .n { text-align: right; font-variant-numeric: tabular-nums; }
+.rp-table .n.b { font-weight: 600; }
+.rp-res { font-weight: 600; } .rp-res.ok { color: var(--up); } .rp-res.bad { color: var(--deadly); } .rp-res.off { color: var(--muted); }
+.rp-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 14px; margin: -8px 0 18px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.rp-strip-k { font-size: 13px; color: var(--muted); }
+.rp-dots { display: flex; flex-wrap: wrap; gap: 4px; }
+.rp-dot { min-width: 24px; height: 24px; padding: 0 4px; border-radius: 6px; display: grid; place-items: center; font-size: 11.5px; font-weight: 700;
+  color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-bottom: 3px solid var(--faint); }
+.rp-dot.ok { border-bottom-color: var(--up); } .rp-dot.bad { border-bottom-color: var(--deadly); }
+.rp-dot.me { border-color: var(--accent); border-bottom-width: 3px; }
+.rp-dot:hover { text-decoration: none; border-color: var(--accent); }
+.rp-strip-go { margin-left: auto; font-weight: 600; font-size: 13px; }
+@media (max-width: 700px) {
+  .rp-bosses { grid-template-columns: minmax(0, 1fr); } .rp-strip-go { margin-left: 0; }
+  .rp-wide { display: none; }
+  .rp-table { font-size: 12.5px; } .rp-table td, .rp-table th { padding: 6px 5px; }
+}

@@ -49,6 +49,7 @@
       else if (head === "dungeons") await viewDungeons(view);
       else if (head === "pvp") await viewPvp(view);
       else if (head === "live") await DMLive.viewLive(view, p[1], DM);
+      else if (head === "report") await DMReport.viewReport(view, p[1], DM);
       else if (head === "db") await DMDb.viewDb(view, p[1], p.slice(2).join("/"), DM);
       else if (head === "boss") await viewBoss(view, p[1]);
       else if (head === "log" && p[2] === "replay") await DMLog.viewReplay(p[1], DM, p[3]);
