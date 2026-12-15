@@ -427,6 +427,7 @@
 
   // per-second curve of one mode (5s rolling mean), boss health as its own strip below —
   // two measures, two charts, one shared x. Death ticks + big casts annotate the x.
+  let pinMode = "over";  // pinned players: drawn over the graph, or each on a small graph of their own under it
   function timeChart(log, mode, DM, win = null, onWin = null, pins = [], pin = null) {
     const m = log.meter, step = m.step || 1, raw = m.curve[mode] || [], n = raw.length;
     const smooth = raw.map((_, i) => {
@@ -477,8 +478,8 @@
       const r = (log.tables[mode] || []).find((x) => x.p === p); if (!r || !r.curve) return null;
       const c = r.curve, sm = c.map((_, i) => { let s = 0, k = 0; for (let j = Math.max(0, i - 2); j <= Math.min(c.length - 1, i + 2); j++) { s += c[j]; k++; } return s / k / step; });
       let od = ""; sm.forEach((v, i) => { od += `${i ? " L" : "M"} ${X(i * step).toFixed(1)} ${Y(Math.min(v, hi)).toFixed(1)}`; });
-      svg.append(svgEl("path", { class: "ov-line", d: od, style: ccStyle(CLASSES[who(log, p).cls]) || "" }));
-      return { p, sm };
+      if (pinMode === "over") svg.append(svgEl("path", { class: "ov-line", d: od, style: ccStyle(CLASSES[who(log, p).cls]) || "" }));
+      return { p, sm, total: r.amount };
     }).filter(Boolean);
 
     const hp = m.health || [];
@@ -545,10 +546,34 @@
         else if (!win) sel.style.display = "none";
       });
     }
-    const legend = over.length && pin ? el("div", { class: "ov-legend" }, [el("span", { class: "muted", text: "On the graph:" }),
+    const box = el("div", { class: "logchart" });
+    const redraw = () => box.replaceWith(timeChart(log, mode, DM, win, onWin, pins, pin));
+    const legend = over.length && pin ? el("div", { class: "ov-legend" }, [el("span", { class: "muted", text: "Pinned:" }),
       ...over.map((o) => el("button", { class: "ov-chip", style: ccStyle(CLASSES[who(log, o.p).cls]) || null, title: "Take it off", onclick: () => pin(o.p) },
-        [el("span", { class: "ov-sw" }), who(log, o.p).name, " ✕"]))]) : null;
-    return el("div", { class: "logchart" }, [legend, svg].filter(Boolean));
+        [el("span", { class: "ov-sw" }), who(log, o.p).name, " ✕"])),
+      el("span", { class: "spacer" }),
+      el("div", { class: "seg", role: "group", "aria-label": "Show pinned players" }, [["over", "Over the graph"], ["own", "Own graphs"]].map(([k, label]) =>
+        el("button", { class: "seg-b" + (pinMode === k ? " on" : ""), "aria-pressed": String(pinMode === k), text: label, onclick: () => { pinMode = k; redraw(); } })))]) : null;
+    // small multiples: one strip a pinned player on one shared scale, so heights compare; the same time axis as above
+    let own = null;
+    if (pinMode === "own" && over.length) {
+      const SH = 64, top = Math.max(1, ...over.flatMap((o) => o.sm)) * 1.05;
+      own = el("div", { class: "ov-own" }, over.map((o) => {
+        const sv = svgEl("svg", { viewBox: `0 0 ${W} ${SH}`, class: "logsvg ov-sm", role: "img", "aria-label": `${who(log, o.p).name}: ${mode} per second` });
+        for (const [a, b] of down) sv.append(svgEl("rect", { class: "dt-band", x: X(a), y: 0, width: Math.max(1, X(b) - X(a)), height: SH }));
+        sv.append(svgEl("line", { class: "ov-base", x1: padL, x2: W - padR, y1: SH - 1, y2: SH - 1 }));
+        let dd = ""; o.sm.forEach((v, i) => { dd += `${i ? " L" : "M"} ${X(i * step).toFixed(1)} ${(SH - 2 - (v / top) * (SH - 8)).toFixed(1)}`; });
+        const st = ccStyle(CLASSES[who(log, o.p).cls]) || "";
+        sv.append(svgEl("path", { class: "ov-sm-a", d: `${dd} L ${X((o.sm.length - 1) * step)} ${SH - 1} L ${X(0)} ${SH - 1} Z`, style: st }),
+          svgEl("path", { class: "ov-line", d: dd, style: st }));
+        for (const x of log.deaths || []) if (x.p === o.p) sv.append(svgEl("line", { class: "hp-death", x1: X(x.at), x2: X(x.at), y1: 0, y2: SH }));
+        const peak = Math.max(...o.sm);
+        return el("div", { class: "ov-sm-r" }, [el("div", { class: "ov-sm-h" }, [whoEl(log, o.p),
+          el("span", { class: "muted", text: `${short((o.total || 0) / secs)} ${rate} · peak ${short(peak)}` })]), sv]);
+      }));
+    }
+    box.append(...[legend, svg, own].filter(Boolean));
+    return box;
   }
 
   // damage taken by ability (WCL-style): what hurt the group, who it hit, and who it killed

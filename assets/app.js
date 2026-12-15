@@ -63,6 +63,7 @@
       else if (head === "search") await DMLog.viewSearch(p.slice(1).join("/"), DM);
       else if (head === "field") await DMField.viewField(view);
       else if (head === "market") await DMMarket.viewMarket(view, DM);
+      else if (head === "get") viewGet(view);
       else view.append(el("p", { class: "muted", text: "Page not found." }));
     } catch (e) {
       view.append(el("p", { class: "muted", text: `Couldn't load that: ${e.message}` }));
@@ -72,6 +73,44 @@
     if (part) part.scrollIntoView({ block: "start" }); else scrollTo(0, 0);
   }
 
+
+  // -- get DisMeter: what it is, how to set it up, and what it passes on (from the client's own README) ------
+  const DM_RELEASES = "https://github.com/Disdemon/DisMeter/releases/latest", DM_VERSION = "0.1.5";
+  function viewGet(view) {
+    const step = (n, title, body) => el("li", { class: "get-step" }, [el("span", { class: "get-n", text: String(n) }), el("div", {}, [el("b", { text: title }), el("p", {}, body)])]);
+    const card = (title, body) => el("div", { class: "get-card" }, [el("h3", { text: title }), el("p", { text: body })]);
+    const kbd = (k) => el("kbd", { text: k });
+    view.append(
+      el("section", { class: "get-hero" }, [
+        el("img", { src: "assets/brand/app-256.png", alt: "", width: 112, height: 112, class: "get-icon" }),
+        el("div", {}, [
+          el("h1", { text: "DisMeter" }),
+          el("p", { class: "lead", text: "A damage meter and overlay for Aion 2. It only listens to what the game's server sends to your PC: it never sends the game anything, never injects or changes anything." }),
+          el("div", { class: "get-cta" }, [
+            el("a", { class: "btn primary get-dl", href: DM_RELEASES, target: "_blank", rel: "noopener" }, [`Download for Windows`]),
+            el("span", { class: "muted", text: `Version ${DM_VERSION} · one exe · updates itself` })])])]),
+      el("section", { class: "panel" }, [el("div", { class: "hd" }, [el("span", { text: "Set it up" })]), el("div", { class: "bd" }, [
+        el("ol", { class: "get-steps" }, [
+          step(1, "Install Npcap", ["Get it from ", el("a", { href: "https://npcap.com", target: "_blank", rel: "noopener", text: "npcap.com" }), " and keep its default options. DisMeter reads the game's traffic through it."]),
+          step(2, "Run DisMeter", ["Download the latest release and start it. Each start it checks for a new version, updates and starts again; if the new one won't start, the old one comes back."]),
+          step(3, "Open the menu in game", [kbd("Alt"), "+", kbd("E"), " opens the menu over the game: drag panels, size them, ", kbd("Del"), " hides one. ", kbd("Alt"), "+", kbd("H"), " hides or shows the whole overlay."]),
+          step(4, "Fight a boss", ["Your dungeon kills go to the rankings here, and your pulls become logs with a full replay."])])])]),
+      el("section", { class: "get-grid" }, [
+        card("Meter and overlay", "Damage, healing and taken, live, with each player's skills. Panels for you, your group, your target and the boss, in the look you pick."),
+        card("Boss warnings", "What to do, said out loud in a recorded voice, the dangerous ones a few seconds ahead. Boss timings are learned from your own pulls."),
+        card("Arena map", "The fight from above while it goes on: areas marked on the ground before they go off, the boss and your group."),
+        card("Replays and reports", "Every fight again, moment by moment, with each player's rotation and gear. Uploaded pulls get the same here, for anyone to open."),
+        card("Field bosses", "When your server's field bosses are back, with a bell and a voice for those you care about."),
+        card("Black Market", "Marks on the shop's own cards: what's new and cheap for you, and what levels your pets.")]),
+      el("section", { class: "panel" }, [el("div", { class: "hd" }, [el("span", { text: "What's passed on" }), el("span", { class: "sub", text: "Settings, Sharing in the app shows all of it" })]), el("div", { class: "bd get-priv" }, [
+        el("p", { text: "For the rankings: each boss you kill in a dungeon (when, which boss and stage, how long it took) and, for everyone in the party, name, server, class, combat power and damage, with which one is you." }),
+        el("p", { text: "For everyone's use: when field bosses are back, what the Black Market had, where Hidden Cubes are, and which skills a boss used and when. None of it carries names, chat, your account, your bag or your money." }),
+        el("ul", {}, [
+          el("li", { text: "Only your own character is shown by name. Others in your party only if they send kills themselves." }),
+          el("li", {}, ["Take your name off any time: Settings, Sharing, ", el("b", { text: "Take my name off the rankings" }), ". Your kills still count, without it."]),
+          el("li", { text: "You're ranked against everyone of your class who did that boss on that difficulty, never against your group. A class needs five kills of a boss before it has percentages." })])])]),
+      el("p", { class: "note", text: "DisMeter is an unofficial tool, not affiliated with or endorsed by NCSOFT." }));
+  }
 
   // -- home: the hub for the three things the site is (rankings, combat logs, field timers) ---------
   async function viewHome(view) {
