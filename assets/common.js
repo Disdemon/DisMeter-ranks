@@ -57,6 +57,16 @@ function bossIndex() {
   })());
 }
 
+// how a pull ended, in words. Every pull that ended with the boss alive is a wipe, as Warcraft Logs counts them:
+// back to full health, gone without dying (some bosses reset by vanishing) or nobody hitting it any more.
+// why: the client's own reason, for a hover
+const FAILED = { wipe: "It went back to full health", left: "It reset (vanished without dying)", timeout: "Nobody hit it for a while" };
+function failed(result) { return result in FAILED; }
+function resultWord(result) {
+  return result === "kill" ? "Kill" : failed(result) ? "Wipe" : result === "unfinished" ? "Unfinished" : "No result";
+}
+function resultWhy(result) { return FAILED[result] || (result === "unfinished" ? "The meter closed during the pull" : ""); }
+
 function mmss(s) {
   s = Math.max(0, s);
   const m = Math.floor(s / 60), r = Math.floor(s % 60);
@@ -219,11 +229,18 @@ function skillPic(id, keepRoom = true) {  // icons are per skill family: the id 
 // A class badge: the emblem when there is one, else two letters. The class's name is its label either way.
 // A class's colour (WCL-style), as a --cc custom property for whatever holds its name or bar.
 const ccStyle = (name) => name && /^[A-Za-z]+$/.test(name) ? `--cc:var(--c-${name})` : "";
+// a class's emblem alone, in its colour for the theme (tabs, on the page's own background): null if there's no picture
+function classIcon(name, cls = "tab-ic") {
+  return GAME.classes.has(name) ? el("span", { class: `${cls} ci-emb`, "aria-hidden": "true",
+    style: `--emb:url("${new URL(`assets/game/class/${name}.webp`, location.href).href}");--cb:var(--c-${name})` }) : null;
+}
 function classBadge(name, letters, extra = "") {
   const pic = GAME.classes.has(name);
+  // the emblem tinted with the class's colour, as the client draws it: the white glyph is a mask over the colour
+  const tint = pic ? `;--emb:url("${new URL(`assets/game/class/${name}.webp`, location.href).href}");--cb:var(--cb-${name})` : "";
   return el("span", { class: `ci${pic ? " pic" : ""}${extra ? " " + extra : ""}`, title: name || "", role: "img",
-    "aria-label": name || "Unknown class", style: ccStyle(name) || null }, pic
-    ? [el("img", { src: `assets/game/class/${name}.webp`, alt: "", decoding: "async" })] : [letters || "?"]);
+    "aria-label": name || "Unknown class", style: (ccStyle(name) + tint).replace(/^;/, "") || null }, pic
+    ? [el("span", { class: "ci-emb", "aria-hidden": "true" })] : [letters || "?"]);
 }
 
 // a boss's arena behind a header or a card (the class "art" and --art: style.css draws it under a fade)

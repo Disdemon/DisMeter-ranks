@@ -102,7 +102,7 @@
     const cls = classes.includes(clsArg) ? clsArg : classes[0];
     head(view, "skills", "Every class's skills: active ones, stigmas and passives, with their cooldowns and how many charges they hold.");
     const tabs = el("div", { class: "tabs" }, classes.map((c) => el("a", { class: "tab" + (c === cls ? " on" : ""), href: `#/db/skills/${c}` }, [
-      GAME.classes.has(c) ? el("img", { class: "tab-ic", src: `assets/game/class/${c}.webp`, alt: "" }) : null, el("span", { text: c })])));
+      classIcon(c), el("span", { text: c })])));
     const list = d.skills[cls];
     const panels = ["active", "stigma", "passive"].map((k) => {
       const of = list.filter((s) => s[4] === k);

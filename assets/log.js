@@ -26,7 +26,7 @@
 
   // a pull's result as listed; a wipe with how much health the boss had left (WCL's "Wipe 34%")
   const resText = (l) => l.result === "kill" ? "✓ Kill"
-    : `✕ ${(l.result || "none")[0].toUpperCase()}${(l.result || "none").slice(1)}${l.hp != null && l.hp > 0 ? ` · ${l.hp}%` : ""}`;
+    : `✕ ${resultWord(l.result)}${l.hp != null && l.hp > 0 ? ` · ${l.hp}%` : ""}`;
 
   // a log's replay, fetched once for all who want it
   const REPLAYS = new Map();
@@ -651,29 +651,36 @@
       [el("a", { href: charHref(pl.server, pl.name), text: `${pl.name}'s other logs ›` })]));
     if (pl && (pl.worn || []).length) {
       side.append(el("h4", { text: `Gear · ${num(pl.gear)} gear score · ${num(pl.power)} CP` }));
-      const g = el("div", { class: "gear" });
-      for (const w of pl.worn.slice().sort((a, b) => a.slot - b.slot)) {
-        const icon = itemPic(w.item), name = w.name || itemName(w.item) || `Item ${w.item}`;
-        g.append(el("div", { class: "gi g" + w.grade + (icon ? " has-pic" : ""),
-          title: `${name}${w.level ? ` · item level ${w.level}` : ""}${w.stones ? ` · ${w.stones} stones` : ""}` }, [
-          icon,
-          el("span", { class: "sl", text: SLOTS[w.slot] || `Slot ${w.slot}` }),
-          el("span", { class: "nm", text: `${name}${w.enchant ? ` +${w.enchant}` : ""}${w.surpass ? ` ★${w.surpass}` : ""}` }),
-        ]));
-      }
-      side.append(g);
+      side.append(gearGrid(pl.worn));
     }
-    const lv = (pl && pl.skillLevels || []).filter((k) => k.level).sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
-    if (lv.length) {
-      side.append(el("h4", { text: "Skill levels seen" }));
-      side.append(el("div", { class: "lv" }, lv.map((k) => el("span", { class: "lv-i",
-        title: k.own && k.own !== k.level ? `${k.own} without gear` : "" }, [
-        el("span", { class: "nm", text: k.name || `Skill ${k.skill}` }), el("b", { text: String(k.level) })]))));
-    }
+    const lv = skillLevels(pl && pl.skillLevels);
+    if (lv) side.append(el("h4", { text: "Skill levels seen" }), lv);
     box.append(el("div", { class: "pd-grid" }, [left, side]));
     const tl = skillTimeline(log, r, skills);
     if (tl) box.append(el("h4", { class: "tl-hd", text: "Timeline" }), tl);
     return box;
+  }
+
+  // what someone wore, slot by slot, in the item's grade colour
+  function gearGrid(worn) {
+    const g = el("div", { class: "gear" });
+    for (const w of worn.slice().sort((a, b) => a.slot - b.slot)) {
+      const icon = itemPic(w.item), name = w.name || itemName(w.item) || `Item ${w.item}`;
+      g.append(el("div", { class: "gi g" + w.grade + (icon ? " has-pic" : ""),
+        title: `${name}${w.level ? ` · item level ${w.level}` : ""}${w.stones ? ` · ${w.stones} stones` : ""}` }, [
+        icon,
+        el("span", { class: "sl", text: SLOTS[w.slot] || `Slot ${w.slot}` }),
+        el("span", { class: "nm", text: `${name}${w.enchant ? ` +${w.enchant}` : ""}${w.surpass ? ` ★${w.surpass}` : ""}` }),
+      ]));
+    }
+    return g;
+  }
+  // their skills' levels as the log saw them, highest first; null when none
+  function skillLevels(list) {
+    const lv = (list || []).filter((k) => k.level).sort((a, b) => b.level - a.level || (a.name || "").localeCompare(b.name || ""));
+    return lv.length ? el("div", { class: "lv" }, lv.map((k) => el("span", { class: "lv-i",
+      title: k.own && k.own !== k.level ? `${k.own} without gear` : "" }, [
+      el("span", { class: "nm", text: k.name || `Skill ${k.skill}` }), el("b", { text: String(k.level) })]))) : null;
   }
 
   // One row per skill the client kept a curve for (a saved fight keeps the biggest few): a tick for
@@ -808,7 +815,7 @@
       el("span", { text: "Replay" }),
     ]));
     view.append(el("h1", { text: `${log.boss.name} — replay` }),
-      el("p", { class: "lead", text: `${mmss(secs)} · ${log.result === "kill" ? "Kill" : log.result} · positions from the uploader's capture.` }));
+      el("p", { class: "lead", text: `${mmss(secs)} · ${resultWord(log.result)} · positions from the uploader's capture.` }));
 
     // world bounds from every known place, padded
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -866,8 +873,16 @@
     const emblems = {};
     for (const u of U) if ((u.kind === 0 || u.kind === 1) && !emblems[u.cls] && GAME.classes.has(CLASSES[u.cls])) {
       const im = new Image(); im.decoding = "async"; im.src = `assets/game/class/${CLASSES[u.cls]}.webp`;
-      im.onload = () => { if (!playing) frame(performance.now()); };
-      emblems[u.cls] = im;
+      const cv = document.createElement("canvas");  // the white emblem tinted with the class's colour, as the client draws it
+      im.onload = () => {
+        cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+        const x = cv.getContext("2d");
+        x.drawImage(im, 0, 0); x.globalCompositeOperation = "multiply"; x.fillStyle = C.cb[u.cls]; x.fillRect(0, 0, cv.width, cv.height);
+        x.globalCompositeOperation = "destination-in"; x.drawImage(im, 0, 0);
+        cv.complete = true; cv.naturalWidth = cv.width;
+        if (!playing) frame(performance.now());
+      };
+      emblems[u.cls] = cv;
     }
     const H = rp.hits, A = rp.aims, M = rp.marks;
     const whatName = (w) => (rp.whats[w] && rp.whats[w].name) || "?";
@@ -893,7 +908,9 @@
     // -- drawing
     const css = () => { const s = getComputedStyle(document.documentElement); const g = (n) => s.getPropertyValue(n).trim(); return {
       surface: g("--surface"), panel: g("--panel-2"), line: g("--line"), ink: g("--ink"), muted: g("--muted"), faint: g("--faint"),
-      accent: g("--accent"), danger: g("--danger"), deadly: g("--deadly"), hp: g("--hp") }; };
+      accent: g("--accent"), danger: g("--danger"), deadly: g("--deadly"), hp: g("--hp"),
+      cls: CLASSES.map((c) => (c && g(`--c-${c}`)) || g("--accent")),  // each class's colour, as the client draws them
+      cb: CLASSES.map((c) => (c && g(`--cb-${c}`)) || "#fff") }; };  // and on a dark disc, for emblems
     let C = css();
     const themeObs = new MutationObserver(() => { C = css(); draw(); drawScrub(); });
     themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -980,8 +997,9 @@
         const dead = hpv === 0;
         const em = !dead && emblems[u.cls], pic = em && em.complete && em.naturalWidth;
         g.beginPath(); g.arc(x, y, 11, 0, Math.PI * 2);
-        g.fillStyle = dead ? C.panel : pic ? "#1b2028" : C.accent; g.fill();  // an emblem: dark disc, party-blue ring
-        g.lineWidth = 2; g.strokeStyle = pic ? C.accent : C.surface; g.stroke();
+        const cc = C.cls[u.cls] || C.accent;  // the class's colour, as the client's replay has it
+        g.fillStyle = dead ? C.panel : pic ? "#1b2028" : cc; g.fill();  // an emblem: dark disc, ring in the class's colour
+        g.lineWidth = 2; g.strokeStyle = pic ? cc : C.surface; g.stroke();
         if (!dead && hpv > 0) {  // health ring
           g.beginPath(); g.arc(x, y, 14, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * hpv) / 1000);
           g.strokeStyle = C.hp; g.lineWidth = 2.5; g.stroke();
@@ -1526,10 +1544,11 @@
     const best = c.bosses.filter((b) => b.best).sort((a, b) => b.best.dps - a.best.dps)[0];
     view.append(el("div", { class: "crumbs" }, [el("a", { href: "#/rankings", text: "Rankings" }),
       document.createTextNode(" › "), el("span", { text: c.name })]));
+    const srv = document.createTextNode(` ${c.class || "Unknown class"} · server ${c.server}`);
+    DMProgress.serverName(c.server).then((n) => { srv.textContent = ` ${c.class || "Unknown class"} · ${n}`; });
     view.append(el("div", { class: "boss-head" }, [el("div", {}, [
-      el("h1", { text: c.name }),
-      el("div", { class: "where" }, [classBadge(CLASSES[c.cls], ABBR[c.cls], "big"),
-        document.createTextNode(` ${c.class || "Unknown class"} · server ${c.server}`),
+      el("h1", { class: "ch-name", text: c.name, style: ccStyle(c.class) || null }),
+      el("div", { class: "where" }, [classBadge(CLASSES[c.cls], ABBR[c.cls], "big"), srv,
         ...(c.legion ? [document.createTextNode(" · "), el("a", { href: legionHref(c.server, c.legion), text: `⚑ ${c.legion}` })] : [])]),
     ])]));
     view.append(el("div", { class: "tiles" }, [
@@ -1540,7 +1559,7 @@
     const stars = ranked.length ? await getJSON("allstars.json.gz").catch(() => null) : null;
     if (stars) {  // their place among the class's all stars, when they're in its top
       const list = (stars.classes || {})[c.class] || [], at = list.findIndex((r) => r.name === c.name && r.server === c.server);
-      if (at >= 0) view.querySelector(".tiles").append(DM.tile("All stars", `${list[at].points.toFixed(1)} · #${at + 1} ${c.class}`));
+      if (at >= 0) view.querySelector(".tiles").append(DM.tile("All stars", list[at].points.toFixed(1), `#${at + 1} ${c.class}`));
     }
 
     const docs = await Promise.all(ranked.map((r) => loadRanks(r.npc)));  // for each best run's parse
@@ -1581,6 +1600,16 @@
       ]))]),
     ]));
 
+    if (c.gear && (c.gear.worn || []).length) {  // the armory, as Notmeter's character pages: their gear in their latest log
+      const g = c.gear, lv = skillLevels(g.skillLevels);
+      view.append(el("div", { class: "panel", style: "margin-bottom:18px" }, [
+        el("div", { class: "hd" }, [el("span", { text: "Armory" }),
+          el("a", { class: "sub", href: `#/log/${g.log}`, text: `as their latest log saw it${g.start ? ` · ${new Date(g.start * 1000).toLocaleDateString()}` : ""} ›` })]),
+        el("div", { class: "bd" }, [
+          el("div", { class: "ar-stats" }, [["Level", g.level], ["Gear score", g.gear], ["Combat power", g.power]].filter(([, v]) => v)
+            .map(([k, v]) => el("span", {}, [el("span", { class: "muted", text: k }), el("b", { text: num(v) })]))),
+          el("div", { class: "ar-grid" }, [gearGrid(g.worn), lv ? el("div", {}, [el("h4", { text: "Skill levels" }), lv]) : null])])]));
+    }
     if (c.bosses.length) view.append(el("div", { class: "panel" }, [
       el("div", { class: "hd" }, [el("span", { text: "Logged bosses" }), el("span", { class: "sub", text: "best kill of each, in uploaded logs" })]),
       el("div", { class: "bd" }, [el("div", { class: "cb cb-head" }, [
@@ -1597,13 +1626,20 @@
     const prog = await progression(c, DM);
     if (prog) view.append(prog);
 
+    // each kill's parse, as Warcraft Logs lists a character's logs: against the ranked kills of their class on that boss
+    const rankDocs = new Map(await Promise.all([...new Set(c.logs.filter((l) => l.result === "kill").map((l) => l.boss.npc))]
+      .map(async (npc) => [npc, await loadRanks(npc)])));
+    const parseCell = (l) => l.result === "kill" && l.dps > 0
+      ? parseEl(parseOf(rankDocs.get(l.boss.npc), l.class, l.dps), l.boss.name) : el("span", { class: "parse none", text: "" });
     if (c.logs.length) view.append(el("div", { class: "panel", style: "margin-top:18px" }, [
-      el("div", { class: "hd" }, [el("span", { text: "Logs" }), el("span", { class: "sub", text: "latest first" })]),
+      el("div", { class: "hd" }, [el("span", { text: "Logs" }), el("span", { class: "sub", text: "latest first · parse: kills only" })]),
       el("div", { class: "bd" }, [el("div", { class: "cl cl-head" }, [
+        el("span", { text: "Parse", title: "Better than this % of ranked kills of the boss by the class" }),
         el("span", { text: "When" }), el("span", { text: "Boss" }), el("span", { text: "Result" }), el("span", { class: "n", text: "Time" }),
         el("span", { text: "As" }), el("span", { class: "n", text: "DPS" }), el("span", { class: "n", text: "HPS" }),
         el("span", { class: "n", text: "Party rank" }), el("span"),
       ]), ...c.logs.map((l) => el("a", { class: "cl", href: `#/log/${l.id}` }, [
+        el("span", {}, [parseCell(l)]),
         el("span", { class: "m", text: new Date(l.start * 1000).toLocaleDateString() }),
         el("span", { text: l.boss.name }),
         el("span", { class: "res " + (l.result === "kill" ? "ok" : "bad"), text: resText(l), title: l.hp ? `The boss had ${l.hp}% left` : "" }),
@@ -1734,7 +1770,7 @@
       return el("div", { class: `panel cmp-card cmp-${k}` }, [el("div", { class: "bd" }, [
         el("div", { class: "cmp-who" }, [el("span", { class: "cmp-key", "aria-hidden": "true" }), whoEl(S.log, S.p),
           S.pl && S.pl.name && S.pl.server != null ? el("a", { class: "muted", href: charHref(S.pl.server, S.pl.name), text: "page ›" }) : null]),
-        el("div", { class: "cmp-meta" }, [el("a", { href: `#/log/${S.id}`, text: `${S.log.boss.name} · ${S.log.result === "kill" ? "Kill" : S.log.result}` }),
+        el("div", { class: "cmp-meta" }, [el("a", { href: `#/log/${S.id}`, text: `${S.log.boss.name} · ${resultWord(S.log.result)}` }),
           ` · ${mmss(S.secs)} · ${new Date(S.log.start * 1000).toLocaleDateString()}`]),
         el("div", { class: "cmp-stats" }, [
           el("div", {}, [el("span", { class: "k", text: "DPS" }), el("b", { text: short(dps) })]),
@@ -1848,12 +1884,19 @@
       el("h1", { text: g.legion }),
       el("div", { class: "where", text: `Legion · server ${g.server}` }),
     ])]));
+    const where = view.querySelector(".boss-head .where");
+    DMProgress.serverName(g.server).then((n) => { where.textContent = `Legion · ${n}`; });
     const last = g.logs.length ? new Date(g.logs[0].start * 1000).toLocaleDateString() : "—";
     view.append(el("div", { class: "tiles" }, [
       DM.tile("Members seen", String(g.members.length)), DM.tile("Logs", String(g.pulls)),
       DM.tile("Kills", String(g.kills)), DM.tile("Bosses killed", String(g.bosses.filter((b) => b.kills).length)),
       DM.tile("Last log", last),
     ]));
+    DMProgress.placeOf(g.server, g.legion).then((p) => {  // its place in the race, when it's in it
+      if (!p) return;
+      const t = DM.tile("Race", `#${p.rank}`, `of ${p.of} · ${p.kills}/${p.bosses} bosses`);
+      view.querySelector(".tiles").append(el("a", { class: "tile-link", href: "#/progress", title: "Progression" }, [t]));
+    });
 
     const grid = el("div", { class: "lg-grid" });
     grid.append(el("div", { class: "panel" }, [
@@ -1903,6 +1946,7 @@
       ]));
     }
 
+    if (g.logs.length) view.append(legionNights(g, DM));
     if (g.logs.length) view.append(el("div", { class: "panel", style: "margin-top:18px" }, [
       el("div", { class: "hd" }, [el("span", { text: "Logs" }), el("span", { class: "sub", text: "latest first" })]),
       el("div", { class: "bd" }, [el("div", { class: "gl cl-head" }, [
@@ -1919,6 +1963,42 @@
         el("span", { class: "m", text: l.replay ? "▶" : "" }),
       ]))]),
     ]));
+  }
+
+  // a Warcraft Logs guild page's reports: the legion's logs as nights (no more than 40 minutes between one pull's end
+  // and the next's start, as the server's reports), each a strip of its pulls and a link to the night's report
+  function legionNights(g, DM) {
+    const GAP = 40 * 60, nights = [];
+    for (const l of g.logs.slice().sort((a, b) => a.start - b.start)) {
+      const cur = nights[nights.length - 1];
+      if (cur && l.start - cur.end <= GAP) { cur.pulls.push(l); cur.end = Math.max(cur.end, l.start + l.secs); } else nights.push({ pulls: [l], end: l.start + l.secs });
+    }
+    nights.reverse();
+    const shown = nights.slice(0, 12);
+    const when = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+    const hm = (s) => s >= 3600 ? `${Math.floor(s / 3600)}h ${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}m` : `${Math.max(1, Math.round(s / 60))}m`;
+    return el("div", { class: "panel", style: "margin-top:18px" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Reports" }), el("span", { class: "sub", text: `the legion's nights, latest first${nights.length > shown.length ? ` (the last ${shown.length})` : ""}` })]),
+      el("div", { class: "bd" }, [el("div", { class: "ln ln-head" }, [el("span", { text: "Night" }), el("span", { class: "ln-where", text: "Where" }), el("span", { text: "Pulls" }),
+        el("span", { class: "n", text: "Kills" }), el("span", { class: "n ln-len", text: "Length" })]),
+      ...shown.map((nt) => {
+        const first = nt.pulls[0], kills = nt.pulls.filter((l) => l.result === "kill");
+        const places = [...new Set(nt.pulls.map((l) => l.place).filter(Boolean))];
+        const killed = [...new Set(kills.map((l) => l.boss.name))];
+        const strip = el("span", { class: "ln-strip", "aria-label": `${nt.pulls.length} pulls, ${kills.length} kills` }, nt.pulls.map((l, i) => {
+          const s = el("i", { class: l.result === "kill" ? "ok" : failed(l.result) ? "bad" : "" });
+          const tip = `<b>Pull ${i + 1}</b> · ${esc(l.boss.name)}<br>${resText(l)} · ${mmss(l.secs)}`;
+          s.addEventListener("pointermove", (e) => DM.showTip(e, tip)); s.addEventListener("pointerleave", () => DM.hideTip());
+          return s;
+        }));
+        return el("a", { class: "ln", href: `#/report/${first.id}`, title: killed.length ? `Killed: ${killed.join(", ")}` : "No kills" }, [
+          el("span", { class: "b", text: when(first.start) }),
+          el("span", { class: "muted ln-where", text: places.join(", ") || "—" }),
+          strip,
+          el("span", { class: "n b", text: `${kills.length}` }),
+          el("span", { class: "n muted ln-len", text: hm(nt.end - first.start) })]);
+      }),
+      el("p", { class: "note", text: "A night is the legion's pulls with no more than 40 minutes between them; each square a pull, green a kill, red a wipe. Click for the night's report." })])]);
   }
 
   // -- character search ------------------------------------------------------------------

@@ -28,7 +28,7 @@
   }
 
   // what log.js needs from the shell; cleanup is set by a view that runs (the replay player)
-  const DM = { view: null, tile: (k, v) => tile(k, v), showTip: (e, h) => showTip(e, h), hideTip: () => hideTip(), cleanup: null };
+  const DM = { view: null, tile: (k, v, sub) => tile(k, v, sub), showTip: (e, h) => showTip(e, h), hideTip: () => hideTip(), cleanup: null };
 
   async function render() {
     if (DM.cleanup) { DM.cleanup(); DM.cleanup = null; }
@@ -49,7 +49,8 @@
       else if (head === "dungeons") await viewDungeons(view);
       else if (head === "pvp") await viewPvp(view);
       else if (head === "live") await DMLive.viewLive(view, p[1], DM);
-      else if (head === "report") await DMReport.viewReport(view, p[1], DM);
+      else if (head === "report") await DMReport.viewReport(view, p[1], DM, p[2]);
+      else if (head === "progress") await DMProgress.viewProgress(view, DM, p[1] ? decodeURIComponent(p[1]) : "");
       else if (head === "db") await DMDb.viewDb(view, p[1], p.slice(2).join("/"), DM);
       else if (head === "boss") await viewBoss(view, p[1]);
       else if (head === "log" && p[2] === "replay") await DMLog.viewReplay(p[1], DM, p[3]);
@@ -138,6 +139,7 @@
     side.append(lv.node);
     side.append(timersPanel());
     if (stars) side.append(starsTeaser(stars));
+    side.append(DMProgress.raceTeaser());
 
     if (ranked.length) {
       view.append(el("div", { class: "sec-hd" }, [el("h2", { text: "Ranked bosses" }), el("a", { href: "#/rankings", text: "All rankings ›" })]));
@@ -456,7 +458,7 @@
       all.map((b) => el("option", { value: String(b.npc), text: b.name || `Boss ${b.npc}` })));
     bossSel.value = f.boss;
     const tabs = el("div", { class: "tabs" }, Object.keys(CLS).map((c) => el("button", { class: "tab", "data-c": c, onclick: () => { f.cls = c; go(); } }, [
-      GAME.classes.has(c) ? el("img", { class: "tab-ic", src: `assets/game/class/${c}.webp`, alt: "" }) : null, el("span", { text: c })])));
+      classIcon(c), el("span", { text: c })])));
     const body = el("div", { class: "bd" }), sub = el("span", { class: "sub" });
     view.append(el("section", { class: "panel" }, [
       el("div", { class: "hd" }, [el("span", { text: "Build" }), sub, el("span", { class: "spacer" }),
@@ -771,7 +773,7 @@
     let cls = "", shown = 25;
     const body = el("div", { class: "bd" });
     const tabs = el("div", { class: "tabs" }, ["", ...classes].map((c) => el("button", { class: "tab" + (c === cls ? " on" : ""), "data-c": c,
-      onclick: () => { cls = c; shown = 25; draw(); } }, c ? [GAME.classes.has(CLS[c] || c) ? el("img", { class: "tab-ic", src: `assets/game/class/${CLS[c] || c}.webp`, alt: "" }) : null,
+      onclick: () => { cls = c; shown = 25; draw(); } }, c ? [classIcon(CLS[c] || c),
         el("span", { text: CLS[c] || c })] : [el("span", { text: "Every class" })])));
     const cols = `26px minmax(150px, 1.4fr) 70px ${bosses.map(() => "52px").join(" ")}`;
     function draw() {
@@ -833,6 +835,8 @@
     if (!doc) {
       view.append(el("div", { class: "panel" }, [el("div", { class: "bd" },
         [el("p", { class: "muted", text: "No ranked parses for this boss yet." })])]));
+      const heal = await healingPanel(npc);
+      if (heal) view.append(heal);
       view.append(await logsP);
       return;
     }
@@ -855,8 +859,7 @@
 
     const tabs = el("div", { class: "tabs" }, classes.map((c) =>
       el("button", { class: "tab" + (c === cls ? " on" : ""), "data-c": c,
-        onclick: () => { cls = c; sync(); } }, [GAME.classes.has(CLS[c] || c)
-        ? el("img", { class: "tab-ic", src: `assets/game/class/${CLS[c] || c}.webp`, alt: "" }) : null,
+        onclick: () => { cls = c; sync(); } }, [classIcon(CLS[c] || c),
         el("span", { text: CLS[c] || c }), tabTrend((doc.trend || {})[c])])));
     function tabTrend(t) {
       if (!t || t.verdict === "inconclusive") return null;
@@ -890,6 +893,9 @@
     renderBoard(board, doc, cls, period);
 
     view.append(classStats(doc));
+    const healHere = el("div");
+    view.append(healHere);
+    healingPanel(npc).then((p) => p && healHere.replaceWith(p));
 
     // fastest kills
     view.append(el("div", { class: "panel", style: "margin-top:18px" }, [
@@ -905,6 +911,37 @@
         ])))]),
     ]));
     view.append(await logsP);
+  }
+
+  // Warcraft Logs' healing rankings, from the public logs: each character's best HPS in a kill of the boss, by class
+  async function healingPanel(npc) {
+    const d = await apiJSON(`v1/logs/healing/${npc}.json`).catch(() => null);
+    if (!d || !d.top.length) return null;
+    const classes = [...new Set(d.top.map((r) => r.class).filter(Boolean))]
+      .sort((a, b) => Math.max(...d.top.filter((r) => r.class === b).map((r) => r.hps)) - Math.max(...d.top.filter((r) => r.class === a).map((r) => r.hps)));
+    let cls = ["Cleric", "Chanter"].find((c) => classes.includes(c)) || "";
+    const body = el("div", { class: "bd" });
+    const tabs = el("div", { class: "tabs" }, ["", ...classes].map((c) => el("button", { class: "tab", "data-c": c, onclick: () => { cls = c; draw(); } },
+      c ? [classIcon(c), el("span", { text: c })] : [el("span", { text: "Everyone" })])));
+    const k = (v) => v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : num(v);
+    function draw() {
+      for (const t of tabs.children) t.classList.toggle("on", t.dataset.c === cls);
+      const list = d.top.filter((r) => !cls || r.class === cls).slice(0, 25), top = list.length ? list[0].hps : 1;
+      body.replaceChildren(el("div", { class: "hl-list" }, [el("div", { class: "hl hl-head" }, [el("span", { class: "r", text: "#" }), el("span", { text: "Character" }),
+        el("span", { class: "n", text: "HPS" }), el("span", { class: "hl-bar" }), el("span", { class: "n hl-x", text: "Kill time" }), el("span", { class: "n hl-x", text: "Date" })]),
+      ...list.map((r, i) => el("div", { class: "hl" }, [el("span", { class: "r", text: String(i + 1) }),
+        el("a", { class: "hl-who", href: DMLog.charHref(r.server, r.name), style: ccStyle(r.class) || null }, [classBadge(r.class, INITIAL[r.class]), el("span", { text: r.name })]),
+        el("a", { class: "n b", href: `#/log/${r.log}`, title: "Open the log", text: k(r.hps) }),
+        el("span", { class: "hl-bar" }, [el("span", { class: "lb-fill", style: `width:${Math.max(2, (r.hps / top) * 100)}%;${ccStyle(r.class)}` })]),
+        el("span", { class: "n muted hl-x", text: mmss(r.secs) }),
+        el("span", { class: "n muted hl-x", text: new Date(r.start * 1000).toLocaleDateString() })]))]),
+      el("p", { class: "note", text: `From ${num(d.kills)} logged kill${d.kills === 1 ? "" : "s"}: each character's best healing per second, names on only. `
+        + "Ranked kills carry no healing, so this list is the logs'." }));
+    }
+    draw();
+    return el("div", { class: "panel", style: "margin-top:18px" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Healing" }), el("span", { class: "sub", text: "best HPS per character, from the logs" })]),
+      el("div", { class: "bd tabs-bd" }, [tabs]), body]);
   }
 
   // WCL's statistics: every class's spread of ranked DPS on the boss, as a box per class
@@ -1069,8 +1106,8 @@
 
 
   // -- bits ----------------------------------------------------------------------------
-  function tile(k, v) { return el("div", { class: "tile" }, [el("div", { class: "k", text: k }),
-    el("div", { class: "v", text: v })]); }
+  function tile(k, v, sub) { return el("div", { class: "tile" }, [el("div", { class: "k", text: k }),
+    el("div", { class: "v", text: v }), sub ? el("div", { class: "s", text: sub }) : null]); }
   function showTip(ev, html) {
     tip.innerHTML = html; tip.classList.add("on");
     const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
