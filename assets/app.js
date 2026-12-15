@@ -186,7 +186,7 @@
           el("b", { text: l.boss.name }),
           el("span", { class: "lc-meta" }, [el("span", { class: "res " + (kill ? "ok" : "bad"), text: DMLog.resText(l) }),
             el("span", { text: mmss(l.secs) }), l.replay ? el("span", { class: "lc-rp", text: "▶ Replay" }) : null]),
-          el("span", { class: "lc-when", text: `${new Date(l.start * 1000).toLocaleDateString()} · ${l.players} players` }),
+          el("span", { class: "lc-when", text: `${new Date(l.start * 1000).toLocaleDateString()} · ${l.players} player${l.players === 1 ? "" : "s"}` }),
         ]),
       ]);
     });
@@ -270,6 +270,10 @@
     view.append(await DMReport.reportsPanel());
     view.append(await DMLog.logsPanel("v1/logs/recent.json", "Recent logs"));
     const all = await bossIndex();
+    // bosses only the logs know (no ranked kill, no guide yet): from the race's list of every logged boss
+    const race = await apiJSON("v1/progress.json").catch(() => null);
+    for (const b of (race && race.bosses) || []) if (!all.some((x) => String(x.npc) === String(b.npc)))
+      all.push({ npc: b.npc, name: b.name, where: b.place, logged: b.kills });
     const named = all.filter((b) => b.name);
     if (!named.length) view.append(el("p", { class: "muted", text: "No bosses yet." }));
     // grouped by dungeon ("Krao Cave, Conquest [Normal]" -> "Krao Cave"), the busiest first
@@ -300,6 +304,7 @@
       tier ? el("div", { class: "tier", text: tier }) : null,
       el("div", { class: "meta" }, [
         b.ranked ? el("span", { text: `${num(b.fights)} kill${b.fights === 1 ? "" : "s"} ranked` }) : null,
+        b.logged != null ? el("span", { text: b.logged ? `${num(b.logged)} kill${b.logged === 1 ? "" : "s"} logged` : "Not killed yet" }) : null,
         b.fastest ? el("span", { text: `Fastest ${mmss(b.fastest)}` }) : null,
         b.enrage ? el("span", { text: `Enrage ${mmss(b.enrage)}` }) : null,
         b.pulled && b.guide ? el("span", { text: "▶ Mechanics" }) : null,
@@ -485,7 +490,7 @@
       const gear = el("div", { class: "bu-gear" }, d.gear.map((g) => {
         const [first, ...rest] = g.items;
         const icon = itemPic(first.item);
-        return el("div", { class: "gi g" + first.grade + (icon ? " has-pic" : "") }, [icon,
+        return el("div", { class: "gi" + (icon ? " has-pic" : ""), style: `--gc:${DMLog.gradeHex(first.grade)}` }, [icon,
           el("span", { class: "sl", text: `${DMLog.SLOTS[g.slot] || `Slot ${g.slot}`} · ${first.worn}/${d.players}` }),
           el("span", { class: "nm", text: `${first.name || `Item ${first.item}`}${first.enchant ? ` +${first.enchant}` : ""}` }),
           rest.length ? el("span", { class: "alt", text: "or " + rest.map((it) => `${it.name} (${it.worn})`).join(", ") }) : null]);
@@ -676,7 +681,7 @@
       const L = r.logged, R = r.ranked || {};
       const lines = [];
       const fast = L ? L.fastest : null, rfast = R.fast;
-      if (fast && (!rfast || fast.secs <= rfast.secs)) lines.push(line("Fastest kill", mmss(fast.secs), `· ${fast.players} players`, null, fast.when, `#/log/${fast.log}`));
+      if (fast && (!rfast || fast.secs <= rfast.secs)) lines.push(line("Fastest kill", mmss(fast.secs), `· ${fast.players} player${fast.players === 1 ? "" : "s"}`, null, fast.when, `#/log/${fast.log}`));
       else if (rfast) lines.push(line("Fastest kill", mmss(rfast.secs), "ranked", el("span", { class: "rec-cls" }, (rfast.classes || []).slice(0, 8).map((c) => classBadge(CLS[c] || c, INITIAL[c]))), rfast.when));
       if (L && L.party) lines.push(line("Party DPS", num(L.party.dps), "", null, L.party.when, `#/log/${L.party.log}`));
       const top = L && L.dps, rtop = R.top;
@@ -819,6 +824,15 @@
     withArt(head, npc);
     if (entry.enrage) head.append(el("span", { class: "badge enrage", text: `⏱ Enrage ${mmss(entry.enrage)}` }));
     view.append(head);
+    if (!(doc && doc.name) && !entry.name) {  // a boss only its logs name (no ranked kills, no guide): their name and dungeon
+      apiJSON(`v1/logs/boss/${npc}.json`).then((d) => {
+        const l = (d.logs || [])[0];
+        if (!l || !l.boss.name) return;
+        head.querySelector("h1").textContent = l.boss.name;
+        view.querySelector(".crumbs span:last-child").textContent = l.boss.name;
+        if (l.place && !head.querySelector(".where")) head.querySelector("h1").after(el("div", { class: "where", text: l.place }));
+      }).catch(() => {});
+    }
 
     // the mechanics replay lives on its own page: it needs the boss guide and players' shared pulls
     if (entry.pulled && entry.guide) view.append(el("div", { class: "cta-row" }, [

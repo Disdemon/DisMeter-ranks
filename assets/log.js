@@ -15,6 +15,14 @@
     "Cleric", "Chanter", "Brawler"];
   // what the game shows of anyone, in the client's order (gearpart.cpp kSlotNames)
   const SLOTS = ["", "Weapon", "Helm", "Shoulders", "Chest", "Legs", "Gloves", "Boots", "Cloak", "Necklace", "Earring", "Earring"];
+  // the uploader's own gear comes from their inventory, its slots numbered another way (the client's seenSlot)
+  const OWN_SLOTS = { 1: "Weapon", 2: "Off hand", 3: "Helm", 4: "Shoulders", 5: "Chest", 6: "Legs", 7: "Gloves", 8: "Boots",
+    10: "Necklace", 11: "Earring", 12: "Earring", 13: "Ring", 14: "Ring", 15: "Bracelet", 16: "Bracelet", 17: "Belt", 19: "Cloak",
+    22: "Amulet", 23: "Rune", 24: "Rune", 41: "Arcana", 42: "Arcana", 43: "Arcana", 44: "Arcana", 45: "Arcana" };
+  const ownGear = (worn) => worn.some((w) => w.level > 0);
+  // an item's grade colour, as the game's (the client's gradeColor)
+  const gradeHex = (g) => g >= 71 ? "#04DDD9" : g >= 61 ? "#FF5C7A" : g >= 51 ? "#FF8A3C" : g >= 41 ? "#F3C64B" : g >= 31 ? "#58A6FF"
+    : g >= 21 ? "#6FCF7F" : g >= 11 ? "#E3E8ED" : "#B3BDC8";
   const NOBODY = 65535;
 
   const num = (n) => n == null ? "—" : Math.round(n).toLocaleString("en-US");
@@ -663,13 +671,13 @@
 
   // what someone wore, slot by slot, in the item's grade colour
   function gearGrid(worn) {
-    const g = el("div", { class: "gear" });
+    const g = el("div", { class: "gear" }), own = ownGear(worn);
     for (const w of worn.slice().sort((a, b) => a.slot - b.slot)) {
       const icon = itemPic(w.item), name = w.name || itemName(w.item) || `Item ${w.item}`;
-      g.append(el("div", { class: "gi g" + w.grade + (icon ? " has-pic" : ""),
+      g.append(el("div", { class: "gi" + (icon ? " has-pic" : ""), style: `--gc:${gradeHex(w.grade)}`,
         title: `${name}${w.level ? ` · item level ${w.level}` : ""}${w.stones ? ` · ${w.stones} stones` : ""}` }, [
         icon,
-        el("span", { class: "sl", text: SLOTS[w.slot] || `Slot ${w.slot}` }),
+        el("span", { class: "sl", text: (own ? OWN_SLOTS[w.slot] : SLOTS[w.slot]) || `Slot ${w.slot}` }),
         el("span", { class: "nm", text: `${name}${w.enchant ? ` +${w.enchant}` : ""}${w.surpass ? ` ★${w.surpass}` : ""}` }),
       ]));
     }
@@ -785,7 +793,7 @@
         el("span", { class: "res " + (l.result === "kill" ? "ok" : "bad"), text: resText(l), title: l.hp ? `The boss had ${l.hp}% left` : "" }),
         el("span", { class: "nm", text: l.boss.name }),
         el("span", { class: "m", text: mmss(l.secs) }),
-        el("span", { class: "m", text: `${l.players} players` }),
+        el("span", { class: "m", text: `${l.players} player${l.players === 1 ? "" : "s"}` }),
         el("span", { class: "m", text: l.replay ? "▶ replay" : "" }),
         el("span", { class: "when", text: new Date(l.start * 1000).toLocaleDateString() }),
       ])) : [el("p", { class: "muted", text: "No logs uploaded yet." })]),
@@ -1671,8 +1679,12 @@
       const med = g ? g.p[50] : null;
       const W = 900, H = 230, Lm = 56, R = 96, T = 14, B = 26;
       const t0 = L[0].start, t1 = Math.max(t0 + 86400, L[L.length - 1].start);
+      // a night or two of pulls would crowd into a day's width: then one step a pull, in order, the time below
+      const byPull = L[L.length - 1].start - t0 < 2 * 86400;
       const top = Math.max(...L.map((l) => l.dps), med || 0) * 1.1;
       const x = (t) => Lm + ((t - t0) / (t1 - t0)) * (W - Lm - R), y = (v) => T + (1 - v / top) * (H - T - B);
+      const at = new Map(L.map((l, i) => [l, byPull ? Lm + 10 + (L.length > 1 ? i / (L.length - 1) : .5) * (W - Lm - R - 20) : x(l.start)]));
+      const px = (l) => at.get(l);
       const ns = "http://www.w3.org/2000/svg", mk = (tag, at) => { const e = document.createElementNS(ns, tag); for (const k in at) e.setAttribute(k, at[k]); return e; };
       const svg = mk("svg", { viewBox: `0 0 ${W} ${H}`, class: "prog-svg", role: "img", "aria-label": `${c.name}'s DPS on ${b.name}, pull by pull` });
       for (let i = 0; i <= 4; i++) {
@@ -1681,7 +1693,14 @@
         const tx = mk("text", { x: Lm - 8, y: y(v) + 4, class: "ax", "text-anchor": "end" }); tx.textContent = short(v); svg.append(tx);
       }
       const days = (t1 - t0) / 86400, every = days > 60 ? 28 : days > 20 ? 7 : days > 6 ? 2 : 1;
-      for (let d = 0; d <= days + .01; d += every) {
+      if (byPull) {
+        const k = Math.max(1, Math.ceil(L.length / 7));
+        L.forEach((l, i) => {
+          if (i % k && i !== L.length - 1) return;
+          const tx = mk("text", { x: px(l), y: H - 6, class: "ax", "text-anchor": "middle" });
+          tx.textContent = new Date(l.start * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); svg.append(tx);
+        });
+      } else for (let d = 0; d <= days + .01; d += every) {
         const t = t0 + d * 86400, tx = mk("text", { x: x(t), y: H - 6, class: "ax", "text-anchor": "middle" });
         tx.textContent = new Date(t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }); svg.append(tx);
       }
@@ -1692,15 +1711,15 @@
         const tx = mk("text", { x: W - R + 8, y: y(med) + 4 + near, class: "lbl m" }); tx.textContent = "median"; svg.append(tx);
       }
       const kills = L.filter((l) => l.result === "kill");
-      if (kills.length > 1) svg.append(mk("path", { d: kills.map((l, i) => `${i ? "L" : "M"}${x(l.start).toFixed(1)},${y(l.dps).toFixed(1)}`).join(""), class: "ln" }));
+      if (kills.length > 1) svg.append(mk("path", { d: kills.map((l, i) => `${i ? "L" : "M"}${px(l).toFixed(1)},${y(l.dps).toFixed(1)}`).join(""), class: "ln" }));
       for (const l of L) {
-        const kill = l.result === "kill", cx = x(l.start), cy = y(l.dps);
+        const kill = l.result === "kill", cx = px(l), cy = y(l.dps);
         const a = mk("a", { href: `#/log/${l.id}`, class: "pt" });
         a.append(mk("circle", { cx, cy, r: 12, class: "hit" }), mk("circle", { cx, cy, r: kill ? 5 : 4.5, class: kill ? "dot" : "ring" }));
         const tip = () => {
           const pz = kill ? parseOf(doc, l.class, l.dps) : null;
           const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
-          return `<div class="tt">${esc(new Date(l.start * 1000).toLocaleDateString())} · ${kill ? "Kill" : esc(resText(l).slice(2))}</div>`
+          return `<div class="tt">${esc(new Date(l.start * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }))} · ${kill ? "Kill" : esc(resText(l).slice(2))}</div>`
             + `<div class="row"><b>${num(l.dps)}</b> DPS · ${mmss(l.secs)}</div>`
             + (pz != null ? `<div class="row">Parse <b>${pz}</b></div>` : "") + (l.rank ? `<div class="row">${l.rank} of ${l.party} in the party</div>` : "");
         };
@@ -1709,7 +1728,7 @@
         svg.append(a);
       }
       const last = kills[kills.length - 1];
-      if (last) { const tx = mk("text", { x: x(last.start) + 10, y: y(last.dps) + 4, class: "lbl" }); tx.textContent = short(last.dps); svg.append(tx); }
+      if (last) { const tx = mk("text", { x: px(last) + 10, y: y(last.dps) + 4, class: "lbl" }); tx.textContent = short(last.dps); svg.append(tx); }
       const firstKill = kills[0], gain = firstKill && last && last !== firstKill ? last.dps / firstKill.dps - 1 : null;
       host.innerHTML = "";
       host.append(el("div", { class: "legend" }, [
@@ -2081,5 +2100,5 @@
     if (!q) input.focus();
   }
 
-  window.DMLog = { viewLog, viewReplay, viewCharacter, viewSearch, viewLegion, viewCompare, logsPanel, charHref, legionHref, resText, SLOTS };
+  window.DMLog = { viewLog, viewReplay, viewCharacter, viewSearch, viewLegion, viewCompare, logsPanel, charHref, legionHref, resText, SLOTS, gradeHex };
 })();

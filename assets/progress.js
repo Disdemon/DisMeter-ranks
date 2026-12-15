@@ -20,11 +20,12 @@
     const places = [...new Set(d.bosses.map((b) => b.place || "Elsewhere"))];
     const pick = { place: places.includes(place) ? place : "" };
     const killed = d.bosses.filter((b) => b.kills);
-    const latest = killed.filter((b) => b.first).sort((a, b) => b.first.start - a.first.start)[0];
+    const firstOf = (b) => b.first || b.firstAny;
+    const latest = killed.filter(firstOf).sort((a, b) => firstOf(b).start - firstOf(a).start)[0];
     view.append(el("div", { class: "tiles pg-tiles" }, [
       DM.tile("Bosses killed", `${killed.length} of ${d.bosses.length}`),
       DM.tile("Legions racing", String(d.legions.length)),
-      DM.tile("Latest first kill", latest ? latest.name : "—", latest ? `${latest.first.legion} · ${day(latest.first.start)}` : ""),
+      DM.tile("Latest first kill", latest ? latest.name : "—", latest ? `${latest.first ? latest.first.legion : "a pick-up group"} · ${day(firstOf(latest).start)}` : ""),
     ]));
 
     const body = el("div");
@@ -49,7 +50,8 @@
       [el("option", { value: "", text: "Every dungeon" }), ...places.map((p) => el("option", { value: p, text: p, selected: pick.place === p ? "" : null }))])]);
     const box = el("section", { class: "panel" }, [el("div", { class: "hd pg-hd" }, [el("span", { text: "Legion progress" }),
       el("span", { class: "sub", text: `${bosses.length} boss${bosses.length === 1 ? "" : "es"}` }), filter])]);
-    if (!rows.length) { box.append(el("div", { class: "bd" }, [el("p", { class: "muted", text: "No legion has pulled these bosses yet." })])); return box; }
+    if (!rows.length) { box.append(el("div", { class: "bd" }, [el("p", { class: "muted", text: "No legion group has pulled these bosses yet: a pull counts for a legion when at least half the group, "
+      + "and two or more, are its members. Pick-up groups' kills are in the first kills below." })])); return box; }
     const list = el("div", { class: "pg-list", role: "table", "aria-label": "Legion progress" }, [el("div", { class: "pg-row pg-head", role: "row" }, [
       el("span", { class: "r", role: "columnheader", text: "#" }), el("span", { role: "columnheader", text: "Legion" }),
       el("span", { class: "n", role: "columnheader", text: "Killed" }), el("span", { role: "columnheader", text: "Bosses", title: "One segment a boss: full, killed; part full, how far their best wipe got" }),
@@ -92,17 +94,18 @@
       return el("div", { class: "pg-group" }, [el("h3", { class: "rp-h3" }, [document.createTextNode(place),
         el("span", { class: "muted", text: ` · ${bosses} bosses` })]),
         el("div", { class: "sp-list", role: "table", "aria-label": `Fastest clears of ${place}` }, [
-          el("div", { class: "sp-row pg-head", role: "row" }, ["#", "Legion", "Time", "", "Pulls", "Date"].map((t, i) =>
+          el("div", { class: "sp-row pg-head", role: "row" }, ["#", "Group", "Time", "", "Pulls", "Date"].map((t, i) =>
             el("span", { role: "columnheader", class: ["r", "", "n", "sp-barh", "n sp-pulls", "n pg-when"][i], text: t }))),
           ...list.map((c, i) => {
             const row = el("a", { class: "sp-row" + (i === 0 ? " top" : ""), role: "row", href: `#/report/${c.log}` }, [
               el("span", { class: "r", text: String(i + 1) }),
-              el("span", { class: "pg-who" }, [el("b", { text: c.legion }), el("span", { class: "muted", text: server(c.server) })]),
+              el("span", { class: "pg-who" }, c.legion ? [el("b", { text: c.legion }), el("span", { class: "muted", text: server(c.server) })]
+                : [el("b", { text: "Pick-up group" }), el("span", { class: "muted", text: "players of many legions" })]),
               el("span", { class: "n b", text: long(c.secs) }),
               el("span", { class: "sp-bar" }, [el("span", { style: `width:${(c.secs / most) * 100}%` })]),
               el("span", { class: "n sp-pulls" }, [String(c.pulls), c.wipes ? el("span", { class: "muted sp-w", text: ` (${c.wipes} wipe${c.wipes === 1 ? "" : "s"})` }) : null]),
               el("span", { class: "n muted pg-when", text: day(c.start) })]);
-            const tip = `<b>${esc(c.legion)}</b> · ${esc(place)}<br>${long(c.secs)} from the first pull to the last kill<br>`
+            const tip = `<b>${esc(c.legion || "A pick-up group")}</b> · ${esc(place)}<br>${long(c.secs)} from the first pull to the last kill<br>`
               + `${c.pulls} pulls, ${c.wipes} wipe${c.wipes === 1 ? "" : "s"}${i ? ` · +${long(c.secs - list[0].secs)} behind the fastest` : " · the fastest"}`;
             row.addEventListener("pointermove", (e) => DM.showTip(e, tip));
             row.addEventListener("pointerleave", () => DM.hideTip());
@@ -110,8 +113,8 @@
           })])]);
     };
     return el("section", { class: "panel rp-sp" }, [el("div", { class: "hd" }, [el("span", { text: "Fastest clears" }),
-      el("span", { class: "sub", text: "every boss of a dungeon in one night" })]),
-      el("div", { class: "bd" }, [...[...groups].map(([p, l]) => table(p, l)), el("p", { class: "note", text: "Timed from a legion's first pull "
+      el("span", { class: "sub", text: "every boss of a dungeon in one night, by a legion or a pick-up group" })]),
+      el("div", { class: "bd" }, [...[...groups].map(([p, l]) => table(p, l)), el("p", { class: "note", text: "Timed from a group's first pull "
         + "of the night to the kill of the dungeon's last boss, trash and wipes included; a night ends after 40 minutes without a pull. Click for the night's report." })])]);
   }
 
@@ -128,9 +131,9 @@
         el("a", { class: "pg-bn", href: `#/boss/${b.npc}`, text: b.name }),
         b.first ? el("span", {}, [el("span", { class: "muted", text: "First: " }), el("a", { href: DMLog.legionHref(b.first.server, b.first.legion), text: b.first.legion }),
           el("span", { class: "muted", text: ` · ${server(b.first.server)}` })])
-          : el("span", { class: "muted", text: b.kills ? "Killed by a group of no one legion" : b.best != null ? `Not killed yet · best wipe ${b.best}% left` : "Not killed yet" }),
-        el("span", { class: "muted pg-meta" }, [b.first ? el("a", { href: `#/log/${b.first.log}`, text: day(b.first.start) }) : null,
-          b.kills ? document.createTextNode(`${b.first ? " · " : ""}${b.kills} kill${b.kills === 1 ? "" : "s"} · ${b.legions} legion${b.legions === 1 ? "" : "s"}`) : null]),
+          : el("span", { class: "muted", text: b.kills ? "First: a pick-up group" : b.best != null ? `Not killed yet · best wipe ${b.best}% left` : "Not killed yet" }),
+        el("span", { class: "muted pg-meta" }, [(b.first || b.firstAny) ? el("a", { href: `#/log/${(b.first || b.firstAny).log}`, text: day((b.first || b.firstAny).start) }) : null,
+          b.kills ? document.createTextNode(`${b.first || b.firstAny ? " · " : ""}${b.kills} kill${b.kills === 1 ? "" : "s"}${b.legions ? ` · ${b.legions} legion${b.legions === 1 ? "" : "s"}` : ""}`) : null]),
       ])]);
     return el("section", { class: "panel rp-sp" }, [el("div", { class: "hd" }, [el("span", { text: "First kills" }), el("span", { class: "sub", text: "on record" })]),
       el("div", { class: "bd" }, [...groups].map(([place, list]) => el("div", { class: "pg-group" }, [el("h3", { class: "rp-h3", text: place }),

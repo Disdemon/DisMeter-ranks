@@ -485,7 +485,7 @@
         el("span", { class: "rp-card-m" }, [
           el("span", { text: `${r.pulls} pull${r.pulls === 1 ? "" : "s"}` }),
           el("span", { class: r.kills ? "rp-res ok" : "rp-res bad", text: r.kills ? `✓ ${r.kills} kill${r.kills === 1 ? "" : "s"}` : "✕ no kill" }),
-          el("span", { text: long(r.end - r.start) }), el("span", { text: `${r.players} players` })])]),
+          el("span", { text: long(r.end - r.start) }), el("span", { text: `${r.players} player${r.players === 1 ? "" : "s"}` })])]),
     ]);
     return el("section", { class: "panel", style: "margin-bottom:18px" }, [
       el("div", { class: "hd" }, [el("span", { text: "Recent reports" }), el("span", { class: "sub", text: "a night of pulls each" })]),
