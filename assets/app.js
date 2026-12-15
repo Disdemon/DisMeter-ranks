@@ -31,6 +31,7 @@
   const DM = { view: null, tile: (k, v, sub) => tile(k, v, sub), showTip: (e, h) => showTip(e, h), hideTip: () => hideTip(), cleanup: null };
 
   async function render() {
+    dispatchEvent(new CustomEvent("dm-route", { detail: { phase: "start" } }));  // ui.js: scroll, the loading bar
     if (DM.cleanup) { DM.cleanup(); DM.cleanup = null; }
     markNav();
     hideTip();
@@ -71,6 +72,7 @@
     // a part of a page (#/rankings/allstars, #/bosses/mechanics): there, else the top
     const part = p[1] && view.querySelector(`[data-anchor="${CSS.escape(p[1])}"]`);
     if (part) part.scrollIntoView({ block: "start" }); else scrollTo(0, 0);
+    if (DM.view === view) dispatchEvent(new CustomEvent("dm-route", { detail: { phase: "end" } }));
   }
 
 

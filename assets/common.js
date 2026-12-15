@@ -3,7 +3,27 @@
 // On the Pages repo the site sits beside the feeds, so the publisher sets it to ".".
 const DATA = (document.querySelector('meta[name="dm-data"]')?.content || "data").replace(/\/$/, "");
 
-async function getJSON(path) {
+// A short memory of what was fetched, so going back, switching tabs or opening a log again is instant. Only feeds that
+// don't change by the second are kept: a log (and its replay) for 10 minutes, rankings and the like for a minute.
+// Live fights, field timers, the market and recent logs are always fetched (their pages poll).
+const JSON_TTL = [[/^v1\/logs\/[0-9a-f]{12}(\.replay)?\.json(\.gz)?$/, 600],
+  [/^(ranks|guide|shared|meta)\/|^(allstars|latest|shared)\.json|^v1\/(logs\/(boss|deaths|healing)\/|builds\/|records|dungeons|pvp|progress|meta|armory|db)/, 60]];
+const _json = new Map();  // key -> { at, p }
+function remembered(key, path, load) {
+  const rule = JSON_TTL.find(([re]) => re.test(path));
+  if (!rule) return load();
+  const hit = _json.get(key), now = Date.now();
+  if (hit && now - hit.at < rule[1] * 1000) return hit.p;
+  const p = load(); _json.set(key, { at: now, p });
+  p.catch(() => { if (_json.get(key)?.p === p) _json.delete(key); });
+  if (_json.size > 80) _json.delete(_json.keys().next().value);  // the oldest goes
+  return p;
+}
+// warm the memory for a link you're about to open (hover): a log's summary
+function prefetchJSON(path, api = true) { (api ? apiJSON(path) : getJSON(path)).catch(() => {}); }
+
+function getJSON(path) { return remembered(`d:${path}`, path, () => fetchJSON(path)); }
+async function fetchJSON(path) {
   const r = await fetch(`${DATA}/${path}`, { cache: "no-cache" });
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
   // Published files are raw gzip (Content-Type application/gzip, no Content-Encoding), as on Pages —
@@ -19,8 +39,11 @@ async function getJSON(path) {
 // <meta name="dm-api" content="https://your-server/">; without one, the demo copy under data/ is used
 // (it mirrors the server's /v1/logs/... paths).
 const API = (document.querySelector('meta[name="dm-api"]')?.content || "").replace(/\/?$/, "/");
-async function apiJSON(path) {
+function apiJSON(path) {
   if (API === "/") return getJSON(path);
+  return remembered(`a:${path}`, path, () => fetchAPI(path));
+}
+async function fetchAPI(path) {
   const r = await fetch(API + path, { cache: "no-cache" });
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
   if (path.endsWith(".gz")) {
