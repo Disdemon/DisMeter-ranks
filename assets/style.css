@@ -1240,3 +1240,22 @@ a.rec-who:hover { text-decoration: none; } a.rec-who:hover .nm { text-decoration
 .rs .note { margin: 6px 0 0; }
 @media (max-width: 560px) { .rs-row { grid-template-columns: 90px auto 1fr; } .rs-d { display: none; } }
 @media (max-width: 560px) { .ps-tiles { gap: 8px; } .ps-tiles .tile { padding: 10px 11px; } .ps-tiles .tile .v { font-size: 16px; } }
+
+/* builds */
+.fl.inline { display: flex; gap: 8px; align-items: center; } .fl.inline > span { color: var(--muted); font-size: 12px; }
+.bu-tiles { margin-bottom: 16px; }
+.bu-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.bu-grid h4 { margin: 0 0 8px; }
+.bu-row { display: grid; grid-template-columns: minmax(150px, 1.4fr) 56px minmax(80px, 1fr) 52px 44px; gap: 10px; align-items: center;
+  padding: 5px 0; font-size: 13px; border-bottom: 1px solid color-mix(in oklab, var(--line) 55%, transparent); }
+.bu-head { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+.bu-row .n { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; } .bu-row .n.b { color: var(--ink); font-weight: 700; }
+.bu-nm { display: flex; gap: 8px; align-items: center; min-width: 0; } .bu-nm > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bu-row .lb-track { height: 8px; border-radius: 4px; overflow: hidden; display: block; background: var(--panel-2); }
+.bu-row .lb-fill { display: block; height: 100%; border-radius: 4px; background: var(--cc, var(--accent)); }
+.bu-gear { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; font-size: 12.5px; }
+.bu-gear .gi .alt { color: var(--faint); font-size: 11.5px; grid-column: 2; }
+@media (max-width: 860px) { .bu-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .bu-row { grid-template-columns: minmax(0, 1fr) 46px 52px 36px; } .bu-row > :nth-child(3) { display: none; } }
+.hd-link { color: var(--accent); font-size: 12.5px; margin-right: 12px; white-space: nowrap; } .hd-link:hover { text-decoration: underline; }
+@media (max-width: 560px) { .hd-link { display: none; } }

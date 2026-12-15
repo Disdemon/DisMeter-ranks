@@ -45,6 +45,7 @@
       else if (head === "rankings") await viewRankings(view, p[1]);
       else if (head === "classes") await viewClasses(view, p[1]);
       else if (head === "records") await viewRecords(view);
+      else if (head === "builds") await viewBuilds(view, p[1], p[2]);
       else if (head === "boss") await viewBoss(view, p[1]);
       else if (head === "log" && p[2] === "replay") await DMLog.viewReplay(p[1], DM, p[3]);
       else if (head === "log") await DMLog.viewLog(p[1], DM);
@@ -430,6 +431,65 @@
   }
 
 
+  // -- builds (NotMeter's build guides, from the logs): what the best of a class wear and use on a boss --------
+  // The server's /v1/builds/<npc>/<Class>.json: its top characters by DPS in the public kills, summed up.
+  async function viewBuilds(view, npcArg, clsArg) {
+    view.append(el("h1", { text: "Builds" }),
+      el("p", { class: "lead", text: "What the best players of each class use on a boss: their skills and how much of their damage each did, "
+        + "the skill levels the game showed, and the gear they wore. From the highest-DPS characters in the public kills." }));
+    const all = (await bossIndex()).filter((b) => b.ranked || b.pulled);
+    if (!all.length) { view.append(el("p", { class: "muted", text: "No bosses yet." })); return; }
+    const f = { boss: all.some((b) => String(b.npc) === npcArg) ? npcArg : String(all[0].npc),
+      cls: CLS[clsArg] ? clsArg : "Gladiator" };
+    const go = () => { history.replaceState(null, "", `#/builds/${f.boss}/${f.cls}`); draw(); };
+    const bossSel = el("select", { onchange: (e) => { f.boss = e.target.value; go(); } },
+      all.map((b) => el("option", { value: String(b.npc), text: b.name || `Boss ${b.npc}` })));
+    bossSel.value = f.boss;
+    const tabs = el("div", { class: "tabs" }, Object.keys(CLS).map((c) => el("button", { class: "tab", "data-c": c, onclick: () => { f.cls = c; go(); } }, [
+      GAME.classes.has(c) ? el("img", { class: "tab-ic", src: `assets/game/class/${c}.webp`, alt: "" }) : null, el("span", { text: c })])));
+    const body = el("div", { class: "bd" }), sub = el("span", { class: "sub" });
+    view.append(el("section", { class: "panel" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Build" }), sub, el("span", { class: "spacer" }),
+        el("label", { class: "fl inline" }, [el("span", { text: "Boss" }), bossSel])]),
+      el("div", { class: "bd tabs-bd" }, [tabs]), body]));
+    let ask = 0;
+    async function draw() {
+      for (const t of tabs.children) t.classList.toggle("on", t.dataset.c === f.cls);
+      const mine = ++ask;
+      body.replaceChildren(el("p", { class: "muted", text: "Loading…" }));
+      const d = await apiJSON(`v1/builds/${f.boss}/${f.cls}.json`).catch(() => null);
+      if (mine !== ask) return;
+      sub.textContent = d ? `${d.name} · ${d.cls} · the top ${d.players === 1 ? "character" : `${d.players} characters`} by DPS` : "";
+      if (!d) { body.replaceChildren(el("p", { class: "muted", text: `No public kill by a ${f.cls} on this boss yet.` })); return; }
+      const top = Math.max(...d.skills.map((k) => k.share), 1);
+      const skills = el("div", { class: "bu-sk" }, [
+        el("div", { class: "bu-row bu-head" }, ["Skill", "Used by", "Share of damage", "", "Level"].map((t, i) => el("span", { class: i === 1 || i > 2 ? "n" : "", text: t }))),
+        ...d.skills.map((k) => el("div", { class: "bu-row", style: ccStyle(f.cls) || null }, [
+          el("span", { class: "bu-nm" }, [skillPic(k.skill), el("span", { text: k.name || `Skill ${k.skill}` })]),
+          el("span", { class: "n", text: `${k.used}/${d.players}` }),
+          el("span", { class: "lb-track" }, [el("span", { class: "lb-fill", style: `width:${Math.max(2, (k.share / top) * 100)}%` })]),
+          el("span", { class: "n b", text: `${k.share}%` }),
+          el("span", { class: "n", text: k.level != null ? String(k.level) : "—" })]))]);
+      const gear = el("div", { class: "bu-gear" }, d.gear.map((g) => {
+        const [first, ...rest] = g.items;
+        const icon = itemPic(first.item);
+        return el("div", { class: "gi g" + first.grade + (icon ? " has-pic" : "") }, [icon,
+          el("span", { class: "sl", text: `${DMLog.SLOTS[g.slot] || `Slot ${g.slot}`} · ${first.worn}/${d.players}` }),
+          el("span", { class: "nm", text: `${first.name || `Item ${first.item}`}${first.enchant ? ` +${first.enchant}` : ""}` }),
+          rest.length ? el("span", { class: "alt", text: "or " + rest.map((it) => `${it.name} (${it.worn})`).join(", ") }) : null]);
+      }));
+      body.replaceChildren(
+        el("div", { class: "tiles bu-tiles" }, [tile("Players", num(d.players)), tile("Median DPS", num(d.dps)),
+          tile("Median combat power", d.power ? num(d.power) : "—")]),
+        el("div", { class: "bu-grid" }, [
+          el("div", {}, [el("h4", { text: "Skills" }), skills]),
+          el("div", {}, [el("h4", { text: "Gear" }), gear])]),
+        el("p", { class: "note", text: "Share of damage is the median over these players (0 for one who didn't use the skill). Levels are what the game "
+          + "showed, gear included. Gear: each slot's most worn pieces and their median enchantment. Names are left out: this is a summary." }));
+    }
+    draw();
+  }
+
   // The boss's resistance to strong and perfect hits, as NotMeter estimates it from one player's fight, but pooled
   // over every log: the chance the game gave each hit against how often it came. The margin is 95%.
   function resistBlock(r) {
@@ -688,7 +748,9 @@
       return el("button", { class: "seg-b" + (id === period ? " on" : ""), "data-p": id, text: label,
         onclick: () => { period = id; sync(); } });
     }
+    const buildLink = el("a", { class: "hd-link", href: `#/builds/${npc}/${cls}`, text: `${cls} build ›` });
     function sync() {
+      buildLink.href = `#/builds/${npc}/${cls}`; buildLink.textContent = `${cls} build ›`;
       for (const t of tabs.children) t.classList.toggle("on", t.dataset.c === cls);
       for (const s of periods.children) s.classList.toggle("on", s.dataset.p === period);
       renderBoard(board, doc, cls, period);
@@ -698,7 +760,7 @@
       el("div", { class: "hd" }, [
         el("span", { text: "Leaderboard" }),
         el("span", { class: "sub", text: "best run per character" }),
-        el("span", { class: "spacer" }), periods,
+        el("span", { class: "spacer" }), buildLink, periods,
       ]),
       el("div", { class: "bd tabs-bd" }, [tabs]),
       board,

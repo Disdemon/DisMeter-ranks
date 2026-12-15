@@ -1864,5 +1864,5 @@
     if (!q) input.focus();
   }
 
-  window.DMLog = { viewLog, viewReplay, viewCharacter, viewSearch, viewLegion, viewCompare, logsPanel, charHref, legionHref, resText };
+  window.DMLog = { viewLog, viewReplay, viewCharacter, viewSearch, viewLegion, viewCompare, logsPanel, charHref, legionHref, resText, SLOTS };
 })();
