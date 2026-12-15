@@ -117,7 +117,7 @@
     // ---- the report: view tabs over one filter (a part of the fight, a player), as Warcraft Logs' report pages.
     // The filter is kept in the address (?view=&from=&to=&src=), so a link opens the same view.
     const VIEWS = [["summary", "Summary"], ["done", "Damage done"], ["healing", "Healing"], ["taken", "Damage taken"],
-      ...(log.replay ? [["casts", "Casts"], ["buffs", "Buffs"], ["debuffs", "Debuffs"], ["timeline", "Timeline"]] : []),
+      ...(log.replay ? [["casts", "Casts"], ["buffs", "Buffs"], ["debuffs", "Debuffs"], ["timeline", "Timeline"], ["interrupts", "Interrupts"], ["health", "Health"]] : []),
       ["deaths", deaths.length ? `Deaths ${deaths.length}` : "Deaths"], ["mech", "Mechanics"], ...(log.replay ? [["events", "Events"]] : [])];
     const q = new URLSearchParams(location.hash.split("?")[1] || "");
     let current = VIEWS.some((v) => v[0] === q.get("view")) ? q.get("view") : "summary";
@@ -132,12 +132,13 @@
     let pins = (q.get("pins") || "").split(".").filter((x) => x !== "" && log.players[+x]).map(Number);  // players drawn over the graph
     const pin = (p) => { pins = pins.includes(p) ? pins.filter((x) => x !== p) : [...pins, p].slice(-6); draw(); };
     let phases = [];  // [{label, a, b, title}]: the guide's HP phases and the stagger down windows, as one-click parts
-    const needsRp = (v) => ["casts", "buffs", "debuffs", "events", "deaths", "timeline"].includes(v) || (win && ["summary", "done", "healing", "taken"].includes(v))
+    const needsRp = (v) => ["casts", "buffs", "debuffs", "events", "deaths", "timeline", "interrupts", "health"].includes(v) || (win && ["summary", "done", "healing", "taken"].includes(v))
       || (open != null && by === "player" && ["done", "healing", "taken"].includes(v))
       || ((fEnemy || fAb) && ["summary", "done", "healing", "taken"].includes(v));  // a player's skills: casts and hit spreads
     const tabBar = el("nav", { class: "rv-tabs", role: "tablist", "aria-label": "Report views" }, [
       ...VIEWS.map(([k, label]) => el("button", { class: "rv-tab", role: "tab", "data-v": k, text: label, onclick: () => setView(k) })),
-      log.replay ? el("a", { class: "rv-tab rv-replay", href: `#/log/${id}/replay${win ? `/${win[0].toFixed(1)}` : ""}` }, ["▶ Replay"]) : null]);
+      log.replay ? el("a", { class: "rv-tab rv-replay", href: `#/log/${id}/replay${win ? `/${win[0].toFixed(1)}` : ""}` }, ["▶ Replay"]) : null,
+      (log.tables.done || []).length >= 2 ? el("a", { class: "rv-tab rv-cmp", title: "Two players side by side" }, ["⇄ Compare"]) : null]);
     const filterBar = el("div", { class: "rv-filter" }), pane = el("div", { class: "rv-pane" });
     view.append(el("div", { class: "rv" }, [tabBar, filterBar, pane]));
     function writeUrl() {
@@ -151,6 +152,12 @@
       history.replaceState(null, "", location.hash.split("?")[0] + (str ? `?${str}` : ""));
       const rl = tabBar.querySelector(".rv-replay");
       if (rl) rl.setAttribute("href", `#/log/${id}/replay${win ? `/${win[0].toFixed(1)}` : ""}`);
+      const cl = tabBar.querySelector(".rv-cmp");
+      if (cl) {  // the chosen player (else the top) against the next of their class, else the next biggest
+        const rows = (log.tables.done || []).slice().sort((x, y) => y.amount - x.amount), me = src != null && rows.some((r) => r.p === src) ? src : rows[0].p;
+        const cls = who(log, me).cls, mate = rows.find((r) => r.p !== me && who(log, r.p).cls === cls) || rows.find((r) => r.p !== me);
+        cl.setAttribute("href", compareHref(id, me, id, mate.p));
+      }
     }
     function setView(v) { current = v; open = src; sub = null; draw(); }
     function setWin(w) { win = w; open = src; sub = null; draw(); }
@@ -216,6 +223,12 @@
     function viewOf(v) {
       if (v === "summary") return summaryView();
       if (v === "done" || v === "healing" || v === "taken") return meterView(v);
+      if (v === "interrupts" || v === "health") {
+        if (!rp) return [el("p", { class: "muted", text: "Couldn't load the replay." })];
+        return [el("div", { class: "panel" }, [el("div", { class: "hd" }, [el("span", { text: v === "health" ? "Health" : "Interrupts" }),
+          el("span", { class: "sub", text: v === "health" ? "everyone's health over the fight (WCL's Resources: hit points); pick a player to see just them" : "the other side's casts with a cast bar: how many went off and how many were stopped" })]),
+          el("div", { class: "bd" }, [v === "health" ? healthView(log, rp, a0(), b0(), src, id, DMtip) : interruptsView(log, rp, a0(), b0(), id)])])];
+      }
       if (v === "timeline") {
         if (!rp) return [el("p", { class: "muted", text: "Couldn't load the replay." })];
         return [el("div", { class: "panel" }, [el("div", { class: "hd" }, [el("span", { text: src != null ? `${who(log, src).name}'s timeline` : "Timeline" }),
@@ -1827,6 +1840,67 @@
     draw();
     return wrap;
   }
+  // WCL's Interrupts: each cast the other side began (with a bar) by ability: went off, or stopped (kind 3: interrupted or
+  // stunned). Who stopped it isn't in the capture; the last of the party to hit the caster before is given as a lead.
+  function interruptsView(log, rp, a, b, id) {
+    const M = rp.marks, U = rp.units, H = rp.hits, by = new Map();
+    for (let i = 0; i < M.t.length; i++) {
+      if ((M.kind[i] !== 1 && M.kind[i] !== 3) || !(M.secs[i] > .05) || M.t[i] < a || M.t[i] > b) continue;
+      const caster = U[M.who[i]]; if (!caster || caster.kind === 0) continue;
+      const name = (rp.whats[M.what[i]] || {}).name || "?", key = `${caster.name}|${name}`;
+      const r = by.get(key) || by.set(key, { caster: caster.name, name, skill: (rp.whats[M.what[i]] || {}).skill, went: 0, stopped: [] }).get(key);
+      if (M.kind[i] === 3) {
+        const end = M.t[i] + M.secs[i];
+        let lead = null;  // the last party hit on the caster in the cast, before it was cut
+        for (let j = 0; j < H.t.length && H.t[j] <= end; j++) if (H.t[j] >= M.t[i] && H.kind[j] === 0 && H.to[j] === M.who[i] && U[H.who[j]] && U[H.who[j]].p != null) lead = { p: U[H.who[j]].p, what: (rp.whats[H.what[j]] || {}).name };
+        r.stopped.push({ at: M.t[i], lead });
+      } else r.went++;
+    }
+    const rows = [...by.values()].sort((x, y) => y.stopped.length - x.stopped.length || (y.went + y.stopped.length) - (x.went + x.stopped.length));
+    const all = rows.reduce((s, r) => s + r.went + r.stopped.length, 0), cut = rows.reduce((s, r) => s + r.stopped.length, 0);
+    if (!rows.length) return el("p", { class: "muted", text: "The other side began no casts with a cast bar in this part of the fight." });
+    return el("div", {}, [
+      el("div", { class: "int-sum" }, [el("span", { text: "Stopped " }), el("b", { text: `${cut} of ${all}` }), el("span", { class: "muted", text: ` (${all ? ((cut / all) * 100).toFixed(1) : 0}%)` })]),
+      ...rows.map((r) => { const n = r.went + r.stopped.length;
+        return el("div", { class: "int-r" }, [
+          el("div", { class: "int-h" }, [skillPic(r.skill, false), el("b", { text: r.name }), el("span", { class: "muted", text: `by ${r.caster}` }), el("span", { class: "spacer" }),
+            el("span", { class: r.stopped.length ? "int-ok" : "int-no", text: `Stopped: ${((r.stopped.length / n) * 100).toFixed(0)}% (${r.stopped.length})` }),
+            el("span", { class: "muted", text: `Went off: ${r.went}` })]),
+          el("div", { class: "int-bar" }, [el("span", { style: `width:${(r.stopped.length / n) * 100}%` })]),
+          r.stopped.length ? el("div", { class: "int-list" }, r.stopped.map((x) => el("a", { href: `#/log/${id}/replay/${Math.max(0, x.at - 1).toFixed(1)}`, class: "int-x" }, [
+            el("span", { class: "t", text: clock(x.at) }), x.lead ? el("span", {}, ["last hit before: ", whoEl(log, x.lead.p), x.lead.what ? ` (${x.lead.what})` : ""]) : el("span", { class: "muted", text: "no party hit on it first" })]))) : null]); }),
+      el("p", { class: "note", text: "The capture sees that a cast was stopped (an interrupt or a stun) but not by whom: \"last hit before\" is who hit the caster last while it cast, a lead and not proof. Click one to watch it." })]);
+  }
+  // WCL's Resources (hit points): health lines from the replay; everyone, or one player bold with the boss's for context
+  function healthView(log, rp, a, b, src, id, tip) {
+    const U = rp.units, W = 1000, H = 260, L = 44, R = 12, T = 10, B = 24;
+    const X = (t) => L + ((t - a) / Math.max(1, b - a)) * (W - L - R), Y = (v) => T + (1 - v / 1000) * (H - T - B);
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "logsvg hp-svg", role: "img", "aria-label": "Health over the fight" });
+    for (const v of [0, 250, 500, 750, 1000]) { svg.append(svgEl("line", { class: "hp-grid", x1: L, x2: W - R, y1: Y(v), y2: Y(v) }));
+      const tx = svgEl("text", { class: "hp-ax", x: L - 6, y: Y(v) + 4, "text-anchor": "end" }); tx.textContent = `${v / 10}%`; svg.append(tx); }
+    const step = b - a > 240 ? 60 : 30;
+    for (let t = Math.ceil(a / step) * step; t <= b; t += step) { const tx = svgEl("text", { class: "hp-ax", x: X(t), y: H - 6, "text-anchor": "middle" }); tx.textContent = mmss(t); svg.append(tx); }
+    const line = (u) => { let d = "", last = 1000; const hT = u.health.t, hv = u.health.v;
+      d = `M${X(Math.max(a, u.from)).toFixed(1)} ${Y(hT.length && hT[0] <= a ? hv[0] : 1000).toFixed(1)}`;
+      for (let i = 0; i < hT.length; i++) { if (hT[i] < a) { last = hv[i]; continue; } if (hT[i] > b) break; d += ` H${X(hT[i]).toFixed(1)} V${Y(hv[i]).toFixed(1)}`; last = hv[i]; }
+      return d + ` H${X(Math.min(b, u.to)).toFixed(1)}`; };
+    const ks = U.map((u, k) => k).filter((k) => U[k].kind === 0 || U[k].kind === 2);
+    for (const k of ks) {
+      const u = U[k], mine = src != null && u.p === src, isBoss = u.kind === 2;
+      svg.append(svgEl("path", { class: "hp-ln" + (isBoss ? " boss" : "") + (src != null && !mine && !isBoss ? " dim" : "") + (mine ? " me" : ""), d: line(u),
+        style: u.p != null ? ccStyle(CLASSES[who(log, u.p).cls]) || "" : "" }));
+    }
+    for (const d of log.deaths || []) if (d.at >= a && d.at <= b) svg.append(svgEl("line", { class: "hp-death", x1: X(d.at), x2: X(d.at), y1: T, y2: H - B }));
+    const hit = svgEl("rect", { x: L, y: 0, width: W - L - R, height: H - B, fill: "transparent" }); svg.append(hit);
+    const at = (u, t) => { let v = 1000; for (let i = 0; i < u.health.t.length && u.health.t[i] <= t; i++) v = u.health.v[i]; return t < u.from || t > u.to ? null : v; };
+    hit.addEventListener("mousemove", (e) => { const r = svg.getBoundingClientRect(), t = a + ((((e.clientX - r.left) / r.width) * W - L) / (W - L - R)) * (b - a);
+      const list = ks.map((k) => [U[k], at(U[k], t)]).filter((x) => x[1] != null).sort((x, y) => x[1] - y[1]).slice(0, 9);
+      tip.show(e, `<div class="tt">${mmss(t)}</div>` + list.map(([u, v]) => `<div class="row">${esc(u.p != null ? who(log, u.p).name : u.name || "?")} <b>${(v / 10).toFixed(0)}%</b></div>`).join("")); });
+    hit.addEventListener("mouseleave", () => tip.hide());
+    return el("div", {}, [el("div", { class: "logchart" }, [svg]), el("div", { class: "legend" }, [
+      el("span", { class: "it" }, [el("span", { class: "sw lg-deadly", text: "━" }), "Boss"]), el("span", { class: "it" }, [el("span", { class: "sw", text: "━" }), "Players, in their class's colour"]),
+      el("span", { class: "it" }, [el("span", { class: "sw lg-deadly", text: "┃" }), "A death"])])]);
+  }
   function castsView(log, rp, a, b, open, toggle) {
     const C = rp.uses, by = new Map(), mins = Math.max(1 / 60, (b - a) / 60);
     for (let i = 0; i < C.t.length; i++) {
@@ -2414,8 +2488,83 @@
     };
     view.append(el("div", { class: "cmp-pick" }, [pick(a, b, true), el("span", { class: "muted", text: "vs" }), pick(b, a, false)]));
     view.append(el("div", { class: "cmp-cards" }, [card(a, "a", ranks[0]), card(b, "b", ranks[1])]));
+    {  // the gap, as WCL's compare lacks: B against A
+      const d = (x, y) => (y - x), pc = (x, y) => (x ? ((y - x) / x) * 100 : 0);
+      const da = a.r.amount / a.secs, db = b.r.amount / b.secs;
+      const row = (k, va, vb, fmt, unit = "") => { const g = d(va, vb), up = g >= 0;
+        return el("div", { class: "cmp-gap" }, [el("span", { class: "k", text: k }), el("b", { class: up ? "pos" : "neg", text: `${up ? "+" : "−"}${fmt(Math.abs(g))}${unit}` }),
+          unit === "" ? el("span", { class: "muted", text: ` (${up ? "+" : "−"}${Math.abs(pc(va, vb)).toFixed(1)}%)` }) : null]); };
+      view.append(el("div", { class: "panel cmp-gaps" }, [el("div", { class: "bd" }, [
+        el("span", { class: "muted", text: `${b.w.name} against ${a.w.name}:` }),
+        row("DPS", da, db, short), row("Crit", 100 * (a.r.crits / (a.r.hits || 1)), 100 * (b.r.crits / (b.r.hits || 1)), (v) => v.toFixed(1), " pts"),
+        row("Back", 100 * (a.r.back / (a.r.hits || 1)), 100 * (b.r.back / (b.r.hits || 1)), (v) => v.toFixed(1), " pts"),
+        row("Active", 100 * (a.r.active / a.secs), 100 * (b.r.active / b.secs), (v) => v.toFixed(1), " pts")])]));
+    }
     view.append(cmpChart(a, b));
     view.append(cmpSkills(a, b));
+    view.append(cmpUptime(a, b));
+    const [ra, rb] = await Promise.all([a, b].map((S) => (S.log.replay ? loadReplay(S.id).catch(() => null) : null)));
+    if (ra && rb) view.append(cmpRotation(a, b, ra, rb));
+    else view.append(el("p", { class: "note", text: "The rotation side by side needs both logs' replays." }));
+  }
+
+  // buffs on each: uptime as paired bars, by name
+  function cmpUptime(a, b) {
+    const by = new Map();
+    for (const [S, k] of [[a, "a"], [b, "b"]]) for (const u of S.r.uptime || []) {
+      const key = u.name || "?"; if (!by.has(key)) by.set(key, { name: key, skill: u.skill });
+      by.get(key)[k] = Math.min(1, (u.secs || 0) / S.secs);
+    }
+    const rows = [...by.values()].sort((p, q) => Math.max(q.a || 0, q.b || 0) - Math.max(p.a || 0, p.b || 0));
+    if (!rows.length) return el("span");
+    return el("div", { class: "panel", style: "margin-top:18px" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Buff uptime" }), el("span", { class: "sub", text: "share of the fight each had it" })]),
+      el("div", { class: "bd" }, rows.map((r) => el("div", { class: "cmp-up" }, [
+        el("span", { class: "sk-nm" }, [skillPic(r.skill, false), el("span", { text: r.name })]),
+        el("span", { class: "cmp-up-bars" }, [
+          el("span", { class: "cs-bar a", style: `width:${(r.a || 0) * 100}%` }), el("span", { class: "cs-bar b", style: `width:${(r.b || 0) * 100}%` })]),
+        el("span", { class: "n", text: r.a != null ? `${(r.a * 100).toFixed(1)}%` : "—" }), el("span", { class: "n", text: r.b != null ? `${(r.b * 100).toFixed(1)}%` : "—" })])))]);
+  }
+
+  // the rotation side by side (WCL's compare timeline, but interleaved): a skill a row, A's casts above B's, on one time axis
+  function cmpRotation(a, b, ra, rb) {
+    const castsOf = (S, rp) => {
+      const ks = new Set(rp.units.map((u, k) => (u.p === S.p && u.kind <= 1 ? k : -1)).filter((k) => k >= 0)), m = new Map();
+      for (let i = 0; i < rp.uses.t.length; i++) if (ks.has(rp.uses.who[i])) {
+        const w = rp.whats[rp.uses.what[i]] || {}, key = w.name || "?";
+        (m.get(key) || m.set(key, { skill: w.skill, ts: [] }).get(key)).ts.push(rp.uses.t[i]);
+      }
+      return m;
+    };
+    const A = castsOf(a, ra), B = castsOf(b, rb), names = [...new Set([...A.keys(), ...B.keys()])]
+      .sort((x, y) => ((B.get(y) || { ts: [] }).ts.length + (A.get(y) || { ts: [] }).ts.length) - ((B.get(x) || { ts: [] }).ts.length + (A.get(x) || { ts: [] }).ts.length));
+    const secs = Math.max(a.secs, b.secs);
+    let pxs = 8;
+    const box = el("div", { class: "cmp-rot" });
+    const draw = () => {
+      const W = Math.max(600, secs * pxs), X = (t) => t * pxs;
+      const ruler = el("div", { class: "tlv-ruler", style: `width:${W}px` });
+      const step = pxs >= 14 ? 5 : pxs >= 6 ? 10 : 30;
+      for (let t = 0; t <= secs; t += step) ruler.append(el("span", { class: t % (step * 2) === 0 ? "maj" : "", style: `left:${X(t)}px`, text: t % (step * 2) === 0 ? mmss(t) : "" }));
+      const nm = [el("div", { class: "tlv-nm tlv-rh" })], body = [ruler];
+      for (const n of names) {
+        const sk = (A.get(n) || B.get(n)).skill;
+        nm.push(el("div", { class: "tlv-nm cmp-rn", title: n }, [skillPic(sk, false), el("span", { text: n }),
+          el("span", { class: "cmp-rc" }, [el("i", { class: "a", text: String((A.get(n) || { ts: [] }).ts.length) }), el("i", { class: "b", text: String((B.get(n) || { ts: [] }).ts.length) })])]));
+        const lane = el("div", { class: "tlv-lane cmp-lane", style: `width:${W}px` });
+        for (const [M, k] of [[A, "a"], [B, "b"]]) for (const t of (M.get(n) || { ts: [] }).ts) lane.append(el("span", { class: `cmp-tick ${k}`, style: `left:${X(t)}px`, title: `${k === "a" ? a.w.name : b.w.name}: ${mmss(t)}` }));
+        body.push(lane);
+      }
+      box.replaceChildren(el("div", { class: "tlv-tools" }, [el("span", { class: "muted", text: "Zoom" }),
+        el("button", { class: "btn sm", text: "−", onclick: () => { pxs = Math.max(2, pxs / 1.5); draw(); } }),
+        el("button", { class: "btn sm", text: "+", onclick: () => { pxs = Math.min(60, pxs * 1.5); draw(); } }),
+        el("span", { class: "legend" }, [el("span", { class: "it" }, [el("span", { class: "sw cmp-a-sw", text: "▮" }), a.w.name]), el("span", { class: "it" }, [el("span", { class: "sw cmp-b-sw", text: "▮" }), b.w.name])])]),
+        el("div", { class: "tlv-scroll" }, [el("div", { class: "tlv-grid" }, [el("div", { class: "tlv-names" }, nm), el("div", { class: "tlv-track" }, [el("div", { class: "tlv-body", style: `width:${W}px` }, body)])])]));
+    };
+    draw();
+    return el("div", { class: "panel", style: "margin-top:18px" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Rotation" }), el("span", { class: "sub", text: "each skill's casts over the fight: the first player's above, the second's below; the counts beside the name" })]),
+      el("div", { class: "bd" }, [box])]);
   }
 
   // DPS so far, second by second: two lines, named at their ends, a crosshair reading both
