@@ -72,7 +72,9 @@
     log.ranksDoc = ranks;
     if (ranks) for (const r of log.tables.done || []) {
       const cls = CLASSES[who(log, r.p).cls];
-      log.parses[r.p] = { all: parseOf(ranks, cls, r.amount / secs), week: parseOf(ranks, cls, r.amount / secs, "week") };
+      const power = (log.players[r.p] || {}).power || 0, g = bracketOf(ranks, cls, power);
+      log.parses[r.p] = { all: parseOf(ranks, cls, r.amount / secs), week: parseOf(ranks, cls, r.amount / secs, "week"),
+        bracket: parseOf(ranks, cls, r.amount / secs, "all", power), range: g ? g.cp : null };
     }
     const parsed = Object.values(log.parses).some((x) => x.all != null);
 
@@ -509,6 +511,12 @@
   }
 
   // the meter: one row per player, click for detail
+  const rangeText = (r) => r ? `${Math.round(r[0] / 1000)}k–${Math.round(r[1] / 1000)}k` : "";
+  function bracketEl(pp) {
+    return pp && pp.bracket != null ? parseEl(pp.bracket, `Bracket ${rangeText(pp.range)} CP`) : el("span", { class: "parse none", text: "—",
+      title: "Too few ranked kills of this class at this combat power" });
+  }
+
   function meterTable(log, mode, open, toggle) {
     const rows = (log.tables[mode] || []).slice().sort((a, b) => b.amount - a.amount);
     const all = rows.reduce((s, r) => s + r.amount, 0) || 1;
@@ -516,8 +524,10 @@
     const rate = MODES.find((x) => x.id === mode).rate;
     const secs = log.secs || 1;
     const pz = mode === "done" && !log.rdps && Object.values(log.parses || {}).some((x) => x.all != null);
-    const wrap = el("div", { class: "mt" + (pz ? " pz-on" : "") }, [el("div", { class: "mt-row mt-head" }, [
+    const bz = pz && Object.values(log.parses).some((x) => x.bracket != null);
+    const wrap = el("div", { class: "mt" + (pz ? " pz-on" : "") + (bz ? " bz-on" : "") }, [el("div", { class: "mt-row mt-head" }, [
       el("span", { class: "r" }), pz ? el("span", { class: "pz", text: "Parse", title: "Better than this % of ranked kills by the class" }) : null,
+      bz ? el("span", { class: "pz bz", text: "Bracket", title: "Better than this % of ranked kills by the class at the same combat power" }) : null,
       el("span", { text: "Player" }), el("span", { class: "n", text: "Amount" }),
       el("span"), el("span", { class: "n", text: log.rdps ? "rDPS" : rate }), el("span", { class: "n", text: "Share" }),
       el("span", { class: "n", text: mode === "done" ? "Active" : mode === "healing" ? "Overheal" : "Avoided",
@@ -531,6 +541,7 @@
         onclick: () => toggle(r.p) }, [
         el("span", { class: "r", text: String(i + 1) }),
         pz ? el("span", { class: "pz" }, [parseEl((log.parses[r.p] || {}).all, who(log, r.p).name)]) : null,
+        bz ? el("span", { class: "pz bz" }, [bracketEl(log.parses[r.p])]) : null,
         el("span", {}, [whoEl(log, r.p), r.dead ? el("span", { class: "dead", title: "Died", text: "✕ died" }) : null]),
         el("span", { class: "n", text: short(r.amount) }),
         el("span", { class: "lb-track" }, [el("span", { class: "lb-fill", style: `width:${Math.max(2, (r.amount / max) * 100)}%` })]),
@@ -542,7 +553,8 @@
       if (open === r.p) wrap.append(playerDetail(log, mode, r));
     });
     if (pz) wrap.append(el("p", { class: "note", text: "Parse: better than this % of the ranked kills of this boss by the same "
-      + "class, all time, coloured by Warcraft Logs' tiers. Only kills are compared." }));
+      + "class, all time, coloured by Warcraft Logs' tiers. Only kills are compared."
+      + (bz ? " Bracket: the same, against only the kills at the player's combat power (a 100k-wide bracket), as the meter does." : "") }));
     if (log.rdps) wrap.append(el("p", { class: "note", text: "rDPS credits buffs to whoever cast them: each player's damage, plus what their buffs "
       + "added to everyone else's hits, less what others' buffs added to theirs. Parses are of plain DPS, so they're hidden here." }));
     return wrap;
@@ -642,7 +654,8 @@
     const pp = log.parses && log.parses[r.p];
     if (mode === "done" && pp && pp.all != null) side.prepend(el("div", { class: "pd-parse" }, [
       el("span", { class: "k", text: "Parse" }), parseEl(pp.all, "All time"), el("span", { class: "m", text: "all time" }),
-      pp.week != null ? parseEl(pp.week, "This week") : null, pp.week != null ? el("span", { class: "m", text: "this week" }) : null]));
+      pp.week != null ? parseEl(pp.week, "This week") : null, pp.week != null ? el("span", { class: "m", text: "this week" }) : null,
+      pp.bracket != null ? bracketEl(pp) : null, pp.bracket != null ? el("span", { class: "m", text: `at ${rangeText(pp.range)} CP` }) : null]));
     if (mode === "done") {  // compare: with another of the class here, else the next biggest; and with the class's best ranked log
       const done = (log.tables.done || []).slice().sort((x, y) => y.amount - x.amount).filter((x) => x.p !== r.p);
       const me = who(log, r.p), mate = done.find((x) => who(log, x.p).cls === me.cls) || done[0];
@@ -1608,9 +1621,18 @@
       ]))]),
     ]));
 
+    // the armory from NCSoft's character page (armory.js) when the server has it; until then, and without it, the gear their latest log saw
+    const official = el("div");
+    view.append(official);
+    let fromLog = null;
+    if (window.DMArmory && c.server != null && c.name) DMArmory.panel(c.server, c.name, DM).then((box) => {
+      if (!box) return;
+      official.replaceWith(box);
+      if (fromLog) fromLog.remove();
+    });
     if (c.gear && (c.gear.worn || []).length) {  // the armory, as Notmeter's character pages: their gear in their latest log
       const g = c.gear, lv = skillLevels(g.skillLevels);
-      view.append(el("div", { class: "panel", style: "margin-bottom:18px" }, [
+      view.append(fromLog = el("div", { class: "panel", style: "margin-bottom:18px" }, [
         el("div", { class: "hd" }, [el("span", { text: "Armory" }),
           el("a", { class: "sub", href: `#/log/${g.log}`, text: `as their latest log saw it${g.start ? ` · ${new Date(g.start * 1000).toLocaleDateString()}` : ""} ›` })]),
         el("div", { class: "bd" }, [
@@ -1785,7 +1807,8 @@
     const ranks = await Promise.all([a, b].map((S) => S.log.result === "kill" ? loadRanks(S.log.boss.npc) : null));
     const card = (S, k, docR) => {
       const dps = S.r.amount / S.secs;
-      const pz = parseOf(docR, CLASSES[S.w.cls], dps);
+      const pz = parseOf(docR, CLASSES[S.w.cls], dps), power = (S.pl && S.pl.power) || 0;
+      const bg = bracketOf(docR, CLASSES[S.w.cls], power), bp = parseOf(docR, CLASSES[S.w.cls], dps, "all", power);
       return el("div", { class: `panel cmp-card cmp-${k}` }, [el("div", { class: "bd" }, [
         el("div", { class: "cmp-who" }, [el("span", { class: "cmp-key", "aria-hidden": "true" }), whoEl(S.log, S.p),
           S.pl && S.pl.name && S.pl.server != null ? el("a", { class: "muted", href: charHref(S.pl.server, S.pl.name), text: "page ›" }) : null]),
@@ -1794,6 +1817,7 @@
         el("div", { class: "cmp-stats" }, [
           el("div", {}, [el("span", { class: "k", text: "DPS" }), el("b", { text: short(dps) })]),
           el("div", {}, [el("span", { class: "k", text: "Parse" }), parseEl(pz)]),
+          el("div", {}, [el("span", { class: "k", text: "Bracket", title: bg ? `${rangeText(bg.cp)} CP` : "" }), bracketEl({ bracket: bp, range: bg && bg.cp })]),
           el("div", {}, [el("span", { class: "k", text: "Crit" }), el("b", { text: pct(S.r.crits, S.r.hits) })]),
           el("div", {}, [el("span", { class: "k", text: "Back" }), el("b", { text: pct(S.r.back, S.r.hits) })]),
           el("div", {}, [el("span", { class: "k", text: "Active" }), el("b", { text: pct(S.r.active, S.secs) })]),

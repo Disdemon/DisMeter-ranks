@@ -31,7 +31,7 @@
     const body = el("div");
     const draw = () => {
       history.replaceState(null, "", `#/progress${pick.place ? "/" + encodeURIComponent(pick.place) : ""}`);
-      body.replaceChildren(racePanel(d, pick, places, server, draw), speedPanel(d, pick, server, DM), firstsPanel(d, pick, server));
+      body.replaceChildren(racePanel(d, pick, places, server, draw), playersPanel(d, pick, server, DM), speedPanel(d, pick, server, DM), firstsPanel(d, pick, server));
     };
     view.append(body);
     draw();
@@ -80,6 +80,41 @@
     box.append(el("div", { class: "bd" }, [list, el("p", { class: "note", text: "Each segment is a boss, by dungeon, in the order they first fell: "
       + "full when the legion killed it (click for the log), part full by how far their best wipe got. Ranked by bosses killed, then by who got there first." })]));
     return box;
+  }
+
+  // the characters' race (raider.io's): each named character by bosses killed, then by who got there first. Groups
+  // are often pick-up groups of many legions, whose players race here
+  function playersPanel(d, pick, server, DM) {
+    const bosses = d.bosses.filter((b) => !pick.place || (b.place || "Elsewhere") === pick.place);
+    const rows = (d.characters || []).map((c) => {
+      const got = bosses.map((b) => ({ b, at: c.bosses[b.npc] || null })), mine = got.filter((g) => g.at);
+      return { c, got, kills: mine.length, reached: mine.length ? Math.max(...mine.map((g) => g.at[0])) : Infinity };
+    }).filter((r) => r.kills).sort((a, b) => b.kills - a.kills || a.reached - b.reached || a.c.name.localeCompare(b.c.name)).slice(0, 25);
+    if (!rows.length) return el("div");
+    const list = el("div", { class: "pg-list", role: "table", "aria-label": "Characters' progress" }, [el("div", { class: "pg-row pg-head", role: "row" }, [
+      el("span", { class: "r", role: "columnheader", text: "#" }), el("span", { role: "columnheader", text: "Character" }),
+      el("span", { class: "n", role: "columnheader", text: "Killed" }), el("span", { role: "columnheader", text: "Bosses" }),
+      el("span", { class: "n pg-when", role: "columnheader", text: "Reached" })])]);
+    rows.forEach((r, i) => {
+      const segs = r.got.map(({ b, at }, k) => {
+        const next = k > 0 && (r.got[k - 1].b.place || "") !== (b.place || "");
+        const s = el(at ? "a" : "span", { class: "pg-seg" + (at ? " dead" : "") + (next ? " pg-next" : ""), href: at ? `#/log/${at[1]}` : null,
+          "aria-label": `${b.name}: ${at ? "killed " + day(at[0]) : "not killed"}` }, [el("span", { class: "pg-fill", style: `width:${at ? 100 : 0}%` })]);
+        const tip = `<b>${esc(b.name)}</b><br>${at ? `First killed ${day(at[0])}` : "Not killed in a log yet"}`;
+        s.addEventListener("pointermove", (e) => DM.showTip(e, tip)); s.addEventListener("pointerleave", () => DM.hideTip());
+        return s;
+      });
+      list.append(el("div", { class: "pg-row", role: "row" }, [el("span", { class: "r", text: String(i + 1) }),
+        el("span", { class: "pg-who" }, [el("a", { href: DMLog.charHref(r.c.server, r.c.name), style: ccStyle(r.c.class) || null, class: "pg-char" },
+          [classBadge(r.c.class, ""), el("span", { text: r.c.name })]), el("span", { class: "muted", text: `${r.c.class || "Unknown class"} · ${server(r.c.server)}` })]),
+        el("span", { class: "n b", text: `${r.kills}/${bosses.length}` }),
+        el("span", { class: "pg-segs", style: `grid-template-columns:repeat(${bosses.length}, minmax(0, 1fr))` }, segs),
+        el("span", { class: "n muted pg-when", text: day(r.reached) })]));
+    });
+    return el("section", { class: "panel rp-sp" }, [el("div", { class: "hd" }, [el("span", { text: "Characters' progress" }),
+      el("span", { class: "sub", text: "every group counts, pick-up groups too" })]),
+      el("div", { class: "bd" }, [list, el("p", { class: "note", text: "Each named character's bosses killed in public logs, whatever group they were in; "
+        + "ranked by bosses killed, then by who got there first. The top 25." })])]);
   }
 
   // Warcraft Logs' speed rankings: each legion's fastest full clear of a dungeon in one night, the fastest first

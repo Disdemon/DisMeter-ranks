@@ -46,6 +46,7 @@
       else if (head === "classes") await viewClasses(view, p[1]);
       else if (head === "records") await viewRecords(view);
       else if (head === "builds") await viewBuilds(view, p[1], p[2]);
+      else if (head === "gear") await DMArmory.viewGear(view, p[1], DM);
       else if (head === "dungeons") await viewDungeons(view);
       else if (head === "pvp") await viewPvp(view);
       else if (head === "live") await DMLive.viewLive(view, p[1], DM);
@@ -495,13 +496,35 @@
           el("span", { class: "nm", text: `${first.name || `Item ${first.item}`}${first.enchant ? ` +${first.enchant}` : ""}` }),
           rest.length ? el("span", { class: "alt", text: "or " + rest.map((it) => `${it.name} (${it.worn})`).join(", ") }) : null]);
       }));
+      const A = d.armory, val = (r) => r.pct ? `${+r.value.toFixed(1)}%` : num(r.value);
+      const lineRow = (r, of) => el("div", { class: "bl-row", title: `${r.have} of ${of} carry it; median ${val(r)} (each one's total)` }, [
+        el("span", { class: "bl-nm", text: r.name }),
+        el("span", { class: "lb-track" }, [el("span", { class: "lb-fill", style: `width:${Math.max(3, (r.have / of) * 100)}%` })]),
+        el("span", { class: "n", text: `${r.have}/${of}` }), el("span", { class: "n b", text: val(r) })]);
+      const lines = A ? el("section", { class: "bu-lines" }, [
+        el("h4", { text: A.players <= d.players ? `Lines · ${A.players} of the ${d.players} looked up on NCSoft's character pages`
+          : `Lines · ${A.players} characters looked up on NCSoft's character pages` }),
+        el("div", { class: "bl-grid" }, [
+          el("div", {}, [el("h5", { text: "In all" }), ...A.lines.map((r) => lineRow(r, A.players)),
+            A.stones.length ? el("h5", { text: "Manastones" }) : null, ...A.stones.map((r) => lineRow(r, A.players)),
+            A.theostones.length ? el("h5", { text: "Theostones" }) : null,
+            ...A.theostones.map((t) => el("div", { class: "bl-row" }, [el("span", { class: "bl-nm", text: t.name }),
+              el("span", { class: "lb-track" }, [el("span", { class: "lb-fill", style: `width:${(t.have / A.players) * 100}%` })]),
+              el("span", { class: "n", text: `${t.have}/${A.players}` }), el("span")]))]),
+          el("div", { class: "bl-slots" }, A.slots.map((sl) => el("div", { class: "bl-slot" }, [
+            el("h5", { text: (window.DMArmory && DMArmory.SLOT[sl.slot]) || `Slot ${sl.slot}` }),
+            ...sl.lines.slice(0, 3).map((r) => el("div", { class: "bl-mini" }, [el("span", { text: r.name }),
+              el("span", { class: "muted", text: `${r.have}/${A.players} · ${val(r)}` })]))])))])]) : null;
       body.replaceChildren(
         el("div", { class: "tiles bu-tiles" }, [tile("Players", num(d.players)), tile("Median DPS", num(d.dps)),
-          tile("Median combat power", d.power ? num(d.power) : "—")]),
+          tile("Median combat power", d.power ? num(d.power) : "—"), A && A.ilvl ? tile("Median item level", num(A.ilvl)) : null]),
         el("div", { class: "bu-grid" }, [
           el("div", {}, [el("h4", { text: "Skills" }), skills]),
           el("div", {}, [el("h4", { text: "Gear" }), gear])]),
-        el("p", { class: "note", text: "Share of damage is the median over these players (0 for one who didn't use the skill). Levels are what the game "
+        lines,
+        el("p", { class: "note", text: (A ? "Lines: the random lines and manastones on their gear as NCSoft's character pages last showed it, "
+          + "for those someone has looked up; the value is the median of each one's total. " : "")
+          + "Share of damage is the median over these players (0 for one who didn't use the skill). Levels are what the game "
           + "showed, gear included. Gear: each slot's most worn pieces and their median enchantment. Names are left out: this is a summary." }));
     }
     draw();
@@ -846,6 +869,9 @@
     const logsP = DMLog.logsPanel(`v1/logs/boss/${npc}.json`, "Logs");
     const pulls = await pullStats(npc);
     if (pulls) view.append(pulls);
+    const deathsHere = el("div");
+    view.append(deathsHere);
+    killersPanel(npc).then((p) => p && deathsHere.replaceWith(p));
     if (!doc) {
       view.append(el("div", { class: "panel" }, [el("div", { class: "bd" },
         [el("p", { class: "muted", text: "No ranked parses for this boss yet." })])]));
@@ -925,6 +951,29 @@
         ])))]),
     ]));
     view.append(await logsP);
+  }
+
+  // what kills players on the boss, over its latest public logs: each ability's deaths, and the wipes it began
+  async function killersPanel(npc) {
+    const d = await apiJSON(`v1/logs/deaths/${npc}.json`).catch(() => null);
+    if (!d || !d.abilities.length) return null;
+    const top = d.abilities[0].deaths;
+    const rows = d.abilities.slice(0, 15).map((a) => el("div", { class: "kl" }, [
+      el("span", { class: "kl-nm" }, [skillPic(a.skill, false), el("span", { text: a.name })]),
+      el("span", { class: "n b", text: num(a.deaths) }),
+      el("span", { class: "kl-bar" }, [el("span", { style: `width:${Math.max(2, (a.deaths / top) * 100)}%` })]),
+      el("span", { class: "n", text: `${Math.round((a.deaths / d.deaths) * 100)}%` }),
+      el("span", { class: "n", text: a.first ? num(a.first) : "—", title: "Wipes in which it killed first" }),
+      el("span", { class: "n kl-x", text: `${a.pulls} of ${d.logs}` }),
+      el("span", { class: "n muted kl-x", text: mmss(a.at) })]));
+    return el("div", { class: "panel", style: "margin-top:18px" }, [
+      el("div", { class: "hd" }, [el("span", { text: "What kills players" }),
+        el("span", { class: "sub", text: `${num(d.deaths)} deaths in the latest ${num(d.logs)} logs, ${num(d.wipes)} of them wipes` })]),
+      el("div", { class: "bd" }, [el("div", { class: "kl kl-head" }, [el("span", { text: "Ability" }), el("span", { class: "n", text: "Deaths" }),
+        el("span", { class: "kl-bar" }), el("span", { class: "n", text: "Share" }), el("span", { class: "n", title: "Wipes in which it killed first" }, [el("span", { class: "rp-long", text: "Wipes begun" }), el("span", { class: "rp-brief", text: "Began" })]),
+        el("span", { class: "n kl-x", text: "Pulls" }), el("span", { class: "n kl-x", text: "Typically", title: "The median time of its deaths into the pull" })]),
+      ...rows, el("p", { class: "note", text: "From the public logs of this boss: every death by the ability that dealt the killing blow. "
+        + "Wipes begun: the wipes whose first death it was, the mechanic to learn first." })])]);
   }
 
   // Warcraft Logs' healing rankings, from the public logs: each character's best HPS in a kill of the boss, by class

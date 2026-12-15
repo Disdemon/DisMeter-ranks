@@ -39,12 +39,13 @@
         "aria-selected": String(pick.tab === k), "aria-label": label, onclick: () => { pick.tab = k; show(); } },
       brief ? [el("span", { class: "rp-long", text: label }), el("span", { class: "rp-brief", text: brief })] : [label])));
       if (pick.tab === "summary") {
-        const curves = el("div"), minis = el("div");
-        body.replaceChildren(el("div", { class: "rp-bosses" }, d.bosses.map((b) => bossCard(b, DM))), minis, curves, pullsPanel(d), rosterPanel(d));
+        const curves = el("div"), minis = el("div"), pulls = pullsPanel(d);
+        body.replaceChildren(el("div", { class: "rp-bosses" }, d.bosses.map((b) => bossCard(b, DM))), minis, curves, pulls, rosterPanel(d));
         night.then((n) => {
           if (!n || !n.pulls.length) return;
           minis.replaceWith(miniMeters(n, (k) => { pick.tab = k; show(); }));
           curves.replaceWith(healthPanel(d, n, DM));
+          pulls.replaceWith(pullsPanel(d, n));
         });
         return;
       }
@@ -434,15 +435,24 @@
   }
   const fact = (k, v) => el("span", { class: "rp-fact" }, [el("b", { text: String(v) }), el("span", { text: k })]);
 
-  function pullsPanel(d) {
-    const t = el("table", { class: "rp-table" }, [el("thead", {}, [el("tr", {}, ["#", "Boss", "Result", "Length", "Started", "Players", ""]
-      .map((h, i) => el("th", { class: (i > 2 ? "n" : "") + (i === 4 || i === 5 ? " rp-wide" : ""), text: h })))]),
+  // the night's pulls; with its tables (n), each wipe's first death: who, to what, when
+  function pullsPanel(d, n) {
+    const first = new Map();
+    if (n) for (const x of n.deaths) if (!first.has(x[0]) || x[2] < first.get(x[0])[2]) first.set(x[0], x);
+    const firstOf = (p) => {
+      const x = failed(p.result) && first.get(p.n);
+      return x ? el("span", { class: "rp-fd" }, [whoOf(n, x[1]), el("span", { class: "muted", text: ` · ${x[3] || "Unknown"} · ${mmss(x[2])}` })]) : null;
+    };
+    const heads = ["#", "Boss", "Result", "Length", "Started", "Players", ...(n ? ["First death"] : []), ""];
+    const t = el("table", { class: "rp-table" }, [el("thead", {}, [el("tr", {}, heads
+      .map((h, i) => el("th", { class: (i > 2 && h !== "First death" ? "n" : "") + (i === 4 || i === 5 || h === "First death" ? " rp-wide" : ""), text: h })))]),
     el("tbody", {}, d.pulls.map((p) => el("tr", {}, [
       el("td", { class: "faint", text: String(p.n) }),
       el("td", {}, [el("a", { href: `#/log/${p.id}`, text: p.boss.name })]),
       el("td", {}, [el("span", { class: `rp-res ${resCls(p)}`, text: (p.result === "kill" ? "✓ " : failed(p.result) ? "✕ " : "") + resWord(p), title: resultWhy(p.result) })]),
       el("td", { class: "n", text: mmss(p.secs) }), el("td", { class: "n rp-wide", text: clock(p.start) }),
       el("td", { class: "n rp-wide", text: String(p.players) }),
+      n ? el("td", { class: "rp-wide" }, [firstOf(p)]) : null,
       el("td", { class: "n" }, [p.replay ? el("a", { href: `#/log/${p.id}/replay`, "aria-label": `Replay pull ${p.n}`, title: "Replay" },
         ["▶", el("span", { class: "rp-wide", text: " Replay" })]) : null])])))]);
     return el("section", { class: "panel rp-sp" }, [el("div", { class: "hd" }, [el("span", { text: "Pulls" })]),

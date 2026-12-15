@@ -190,8 +190,13 @@ function rankPic(place, of) {  // the stone with the place on it; the number sta
 const RANKS = {};
 const loadRanks = (npc) => RANKS[npc] || (RANKS[npc] = getJSON(`ranks/${npc}.json.gz`).catch(() => null));
 const PARSE_FROM = 5;  // ranked kills of the class before a parse means anything
-function parseOf(doc, cls, dps, period = "all") {
-  const g = doc && (doc.groups || []).find((x) => x.cls === cls && x.cp === null && x.period === period);
+// power: compare only with the kills of their combat-power bracket (as the client does; Warcraft Logs' item-level parse)
+function bracketOf(doc, cls, power, period = "all") {
+  return power > 0 && doc ? (doc.groups || []).find((x) => x.cls === cls && x.cp && x.period === period && power >= x.cp[0] && power < x.cp[1]) || null : null;
+}
+function parseOf(doc, cls, dps, period = "all", power = 0) {
+  const g = power > 0 ? bracketOf(doc, cls, power, period)
+    : doc && (doc.groups || []).find((x) => x.cls === cls && x.cp === null && x.period === period);
   if (!g || g.n < PARSE_FROM || !(dps > 0)) return null;
   const p = g.p;
   if (dps >= p[100]) return 100;
