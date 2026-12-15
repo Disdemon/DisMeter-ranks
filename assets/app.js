@@ -103,7 +103,7 @@
         form,
         el("div", { class: "hero-stats" }, [
           stat(num(kills), "ranked kills"), stat(num(ranked.length), "ranked bosses"),
-          stat(num(logs.length), "recent logs"), stat(num(stars ? (stars.all || []).length : 0), "all stars"),
+          stat(num(logs.length), "recent logs"), stars && (stars.all || []).length ? stat(num(stars.all.length), "all stars") : null,
         ]),
       ]),
     ]));
@@ -147,14 +147,16 @@
       for (const [c, list] of Object.entries(d.top)) for (const r of list) if (r.name && (!best || r.dps > best.dps)) { best = r; bc = c; }
       if (best) rows.push({ b: { ...b, name: b.name || d.name || `Boss ${b.npc}` }, r: best, cls: bc });
     });
-    const body = rows.length ? rows.map(({ b, r, cls }) => el("div", { class: "tp", style: ccStyle(CLS[cls] || cls) || null }, [
+    const more = rows.length - 10;
+    const body = rows.length ? rows.slice(0, 10).map(({ b, r, cls }) => el("div", { class: "tp", style: ccStyle(CLS[cls] || cls) || null }, [
       el("a", { class: "tp-boss", href: `#/boss/${b.npc}` }, [bossPic(b.npc, "tp-pic") || el("span", { class: "bpic tp-pic none" }), el("span", { text: b.name })]),
       el("a", { class: "tp-who", href: DMLog.charHref(r.server, r.name) }, [classBadge(CLS[cls] || cls, INITIAL[cls]), el("span", { class: "nm", text: r.name })]),
       el("span", { class: "tp-dps" }, [el("b", { text: num(r.dps) }), el("span", { class: "faint", text: " dps" })]),
       el("span", { class: "tp-when", text: r.when || "" }),
     ])) : [el("p", { class: "muted", text: "No ranked kills yet." })];
+    if (more > 0) body.push(el("a", { class: "tp-more", href: "#/rankings", text: `${more} more ranked boss${more === 1 ? "" : "es"} ›` }));
     return el("section", { class: "panel" }, [
-      el("div", { class: "hd" }, [el("span", { text: "Top damage on each boss" }), el("a", { class: "sub", href: "#/rankings", text: "Rankings ›" })]),
+      el("div", { class: "hd" }, [el("span", { text: "Top damage on the most ranked bosses" }), el("a", { class: "sub", href: "#/rankings", text: "Rankings ›" })]),
       el("div", { class: "bd tp-list" }, body)]);
   }
 

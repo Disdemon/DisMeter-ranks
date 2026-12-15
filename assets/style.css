@@ -1048,3 +1048,4 @@ a.gl:hover { background: color-mix(in oklab, var(--panel-2) 60%, transparent); }
 @media (max-width: 560px) { .boss-head.art { padding: 16px; } .boss-head.art .head-pic { width: 60px; height: 60px; } }
 .fb-tabs { margin: 0 0 16px; border-bottom: 1px solid var(--line); }
 [hidden] { display: none !important; }
+.tp-more { display: block; padding: 10px 0 2px; font-size: 13px; font-weight: 600; }
