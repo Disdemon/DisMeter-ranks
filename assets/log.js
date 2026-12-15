@@ -108,6 +108,7 @@
     let win = null, rp = null;  // a part of the fight picked on the graph; the replay, fetched for it
     let metric = "dps";  // damage done as dealt, or rDPS: with what their buffs added to others and without what others' added
     const castsP = log.replay ? castsPanel(log, id) : null;
+    let phases = [];  // [{label, a, b, title}]: the guide's HP phases and the stagger down windows, as one-click parts
     const tabs = el("div", { class: "tabs" }, MODES.map((m) => el("button", {
       class: "tab" + (m.id === mode ? " on" : ""), "data-m": m.id, text: m.label,
       onclick: () => { mode = m.id; open = null; sync(); } })));
@@ -140,6 +141,13 @@
           ` (${(win[1] - win[0]).toFixed(1)} s)`, L.full ? null : el("span", { class: "muted", text: " · amounts only: this log has no replay" }),
           el("button", { class: "btn-x", text: "✕ Whole fight", onclick: () => setWin(null) })])
           : el("span", { class: "muted win-hint", text: "Drag across the graph to look at part of the fight." })]);
+      if (phases.length) tableHost.append(el("div", { class: "ph-chips", role: "group", "aria-label": "Phases" }, [
+        el("button", { class: "evc" + (win ? "" : " on"), text: "Whole fight", "aria-pressed": String(!win), onclick: () => setWin(null) }),
+        ...phases.map((ph) => {
+          const on = !!win && Math.abs(win[0] - ph.a) < 0.05 && Math.abs(win[1] - ph.b) < 0.05;
+          return el("button", { class: "evc" + (on ? " on" : "") + (ph.down ? " down" : ""), text: ph.label, title: ph.title, "aria-pressed": String(on),
+            onclick: () => setWin(on ? null : [ph.a, ph.b]) });
+        })]));
       tableHost.append(bar);
       if (by === "ability" && !noAb) tableHost.append(abilityTable(L, mode, open, (k) => { open = open === k ? null : k; sync(); }));
       else tableHost.append(meterTable(L, mode, open, (p) => { open = open === p ? null : p; sync(); }));
@@ -148,6 +156,7 @@
       el("div", { class: "bd tabs-bd" }, [tabs]), chartHost, tableHost,
     ]));
     sync();
+    phasesOf(log).then((ph) => { if (ph.length) { phases = ph; sync(); } });
 
     // deaths
     view.append(el("div", { class: "panel", style: "margin-top:18px" }, [
@@ -191,6 +200,36 @@
       if (log.uploaded) bits.push(`Uploaded ${new Date(log.uploaded * 1000).toLocaleString()}`);
       view.append(el("p", { class: "note", text: bits.join(" · ") }));
     }
+  }
+
+  // A fight's parts, as Warcraft Logs' phase filter: the boss guide's HP phases (guide/<base>.json.gz "hp": the
+  // percents where a phase warning comes), cut where the boss's health first fell to each, and every stagger
+  // window where it went down. Only parts the fight reached.
+  async function phasesOf(log) {
+    const out = [], m = log.meter, step = m.step || 1, hp = m.health || [], end = log.secs || hp.length * step;
+    try {
+      const all = await getJSON("guide/all.json.gz");
+      const npc = log.boss.npc, entry = all.bosses.find((b) => b.npc == npc || (b.variants || []).some((v) => v[0] == npc));
+      const g = entry && await getJSON(`guide/${entry.npc}.json.gz`);
+      const cuts = ((g && g.hp) || []).map((h) => h[0]).filter((v) => v > 0 && v < 100).sort((a, b) => b - a);
+      if (cuts.length && hp.length) {
+        let from = 0, top = 100;
+        cuts.forEach((c, i) => {
+          if (from == null) return;
+          const k = hp.findIndex((v) => v <= c * 10);
+          const at = k < 0 ? null : Math.min(end, k * step);
+          out.push({ label: `P${i + 1} · ${top}–${c}%`, a: from, b: at == null ? end : at, title: `Boss from ${top}% to ${c}% health` });
+          from = at; top = c;
+        });
+        if (from != null && from < end) out.push({ label: `P${cuts.length + 1} · ${top}–0%`, a: from, b: end, title: `Boss from ${top}% health to the end` });
+      }
+    } catch (e) { /* no guide: no HP phases */ }
+    (m.stagger || []).slice().sort((a, b) => a.at - b.at).forEach((s, i, st) => {
+      if (!s.broken || !s.down) return;
+      const a = Math.min(end, s.at + s.secs), b = Math.min(end, a + s.down);
+      if (b > a) out.push({ label: `Down${st.length > 1 ? ` ${i + 1}` : ""} · ${s.down.toFixed(0)}s`, a, b, down: true, title: "The boss staggered: down after its break bar filled" });
+    });
+    return out.filter((p) => p.b - p.a >= 1);
   }
 
   // stagger windows (who filled the break bar, who hit hardest while the boss was down) and guard skills
@@ -1240,6 +1279,55 @@
     ]);
   }
 
+  // WCL's filter expressions, for the event list: a small language read here (never eval'd).
+  //   fields: type (done heal taken cast buff debuff), source, target, ability (text); amount, time, secs (numbers); crit
+  //   compare with = != > >= < <= and ~ (contains, text); join with and, or, not and ( ); numbers take k and m: 200k
+  function parseExpr(src) {
+    const toks = [], re = /\s*(?:(\d+(?:\.\d+)?)([km]?)\b|"([^"]*)"|'([^']*)'|(>=|<=|!=|=|>|<|~|\(|\))|([A-Za-z_][\w.]*))/gy;
+    let m, at = 0;
+    while (at < src.length) {
+      re.lastIndex = at;
+      if (!(m = re.exec(src))) { if (!src.slice(at).trim()) break; throw new Error(`can't read "${src.slice(at).trim().slice(0, 12)}"`); }
+      at = re.lastIndex;
+      if (m[1] != null) toks.push({ k: "num", v: +m[1] * (m[2] === "k" ? 1e3 : m[2] === "m" ? 1e6 : 1) });
+      else if (m[3] != null || m[4] != null) toks.push({ k: "str", v: (m[3] ?? m[4]).toLocaleLowerCase() });
+      else if (m[5]) toks.push({ k: "op", v: m[5] });
+      else toks.push({ k: "id", v: m[6].toLocaleLowerCase() });
+    }
+    let i = 0;
+    const peek = () => toks[i], take = () => toks[i++];
+    const FIELDS = { type: "s", source: "s", target: "s", ability: "s", amount: "n", time: "n", secs: "n", crit: "b" };
+    function or() { let a = and(); while (peek() && peek().k === "id" && peek().v === "or") { take(); const b = and(), x = a; a = (e) => x(e) || b(e); } return a; }
+    function and() { let a = not(); while (peek() && peek().k === "id" && peek().v === "and") { take(); const b = not(), x = a; a = (e) => x(e) && b(e); } return a; }
+    function not() { if (peek() && peek().k === "id" && peek().v === "not") { take(); const a = not(); return (e) => !a(e); } return atom(); }
+    function atom() {
+      const t = take();
+      if (!t) throw new Error("it ends too soon");
+      if (t.k === "op" && t.v === "(") { const a = or(); const c = take(); if (!c || c.v !== ")") throw new Error("a ( is never closed"); return a; }
+      if (t.k !== "id" || !FIELDS[t.v]) throw new Error(`no field "${t.v}": use ${Object.keys(FIELDS).join(", ")}`);
+      const f = t.v, kind = FIELDS[f];
+      const op = peek() && peek().k === "op" && peek().v !== "(" && peek().v !== ")" ? take().v : null;
+      if (!op) { if (kind !== "b") throw new Error(`${f} needs a comparison`); return (e) => !!e[f]; }
+      const val = take();
+      if (!val || (val.k !== "num" && val.k !== "str" && val.k !== "id")) throw new Error(`${f} ${op} what?`);
+      if (kind === "n") {
+        if (val.k !== "num") throw new Error(`${f} is a number`);
+        const v = val.v;
+        return { "=": (e) => e[f] === v, "!=": (e) => e[f] !== v, ">": (e) => e[f] > v, ">=": (e) => e[f] >= v, "<": (e) => e[f] < v, "<=": (e) => e[f] <= v }[op]
+          || (() => { throw new Error(`${f} can't use ${op}`); })();
+      }
+      const v = String(val.v).toLocaleLowerCase();
+      if (kind === "b") { const b = v === "true" || v === "yes" || v === "1"; if (op === "=") return (e) => !!e[f] === b; if (op === "!=") return (e) => !!e[f] !== b; throw new Error(`crit takes = or !=`); }
+      if (op === "=") return (e) => (e[f] || "") === v;
+      if (op === "!=") return (e) => (e[f] || "") !== v;
+      if (op === "~") return (e) => (e[f] || "").includes(v);
+      throw new Error(`${f} is text: use =, != or ~`);
+    }
+    const fn = or();
+    if (i < toks.length) throw new Error(`didn't expect "${toks[i].v}"`);
+    return fn;
+  }
+
   function eventsView(log, id, rp) {
     const U = rp.units;
     const unitName = (k) => {
@@ -1260,8 +1348,13 @@
       secs: Au.to[i] - Au.from[i], bad: Au.bad[i] });
     ev.sort((a, b) => a.t - b.t);
 
+    for (const e of ev) {  // what an expression reads
+      e.type2 = e.type === "aura" ? (e.bad ? "debuff" : "buff") : e.type;
+      e.x = { type: e.type2, source: e.src !== NOBODY ? unitName(e.src).toLocaleLowerCase() : "", target: e.dst !== NOBODY ? unitName(e.dst).toLocaleLowerCase() : "",
+        ability: whatName(e.what).toLocaleLowerCase(), amount: e.amount || 0, time: e.t, secs: e.secs || 0, crit: !!e.crit };
+    }
     const on = new Set(["done", "heal", "taken", "cast", "aura"]);
-    let whoF = -1, text = "", shown = EV_PAGE;
+    let whoF = -1, text = "", shown = EV_PAGE, expr = null;
     const chips = el("div", { class: "ev-chips" }, EV_TYPES.map((x) => {
       const b = el("button", { class: "evc on", "aria-pressed": "true", text: x.label });
       b.addEventListener("click", () => {
@@ -1281,6 +1374,22 @@
     find.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => {
       text = find.value.trim().toLocaleLowerCase(); shown = EV_PAGE; draw(); }, 150); });
     const count = el("span", { class: "muted ev-count" });
+    const exIn = el("input", { type: "search", class: "ev-expr", spellcheck: "false", autocomplete: "off", "aria-label": "Filter expression",
+      placeholder: 'Filter expression, e.g.  type = "done" and ability ~ "strike" and amount > 200k and crit' });
+    const exMsg = el("span", { class: "ev-exmsg", role: "status" });
+    let exT = 0;
+    exIn.addEventListener("input", () => { clearTimeout(exT); exT = setTimeout(() => {
+      const src = exIn.value.trim();
+      try { const f = src ? parseExpr(src) : null; expr = f ? (e) => f(e.x) : null; exMsg.textContent = ""; exIn.classList.remove("bad"); }
+      catch (err) { expr = null; exMsg.textContent = `Not read: ${err.message}`; exIn.classList.add("bad"); }
+      shown = EV_PAGE; draw(); }, 200); });
+    const exHelp = el("details", { class: "ev-help" }, [el("summary", { text: "How to write one" }),
+      el("p", { text: "Fields: type (done, heal, taken, cast, buff, debuff), source, target, ability: text; amount, time (seconds into the fight), "
+        + "secs (how long a buff lasted): numbers; crit. Compare with = != > >= < <=, and ~ for \"contains\". Join with and, or, not and brackets. "
+        + "Numbers take k and m (200k). Text is in quotes and any case." }),
+      el("p", {}, ["Examples: ", el("code", { text: 'type = "taken" and amount > 50k' }), " · ", el("code", { text: 'source = "Kaelith" and (crit or amount >= 1m)' }),
+        " · ", el("code", { text: 'type = "debuff" and target ~ "kryos"' })])]);
+    const sum = el("span", { class: "muted ev-sum" });
     const list = el("div", { class: "ev-list", role: "table", "aria-label": "Events" });
     const more = el("button", { class: "btn ev-more" });
     more.addEventListener("click", () => { shown += EV_PAGE; draw(); });
@@ -1303,8 +1412,11 @@
     }
     function draw() {
       const hit = ev.filter((e) => on.has(e.type) && (whoF < 0 || e.src === whoF || e.dst === whoF)
-        && (!text || whatName(e.what).toLocaleLowerCase().includes(text)));
+        && (!text || e.x.ability.includes(text)) && (!expr || expr(e)));
       count.textContent = `${num(hit.length)} of ${num(ev.length)} events`;
+      const amt = (k) => hit.reduce((t, e) => t + (e.type === k ? e.amount : 0), 0);
+      const d = amt("done"), h = amt("heal"), tk = amt("taken");
+      sum.textContent = [d ? `${num(d)} damage` : "", h ? `${num(h)} healing` : "", tk ? `${num(tk)} taken` : ""].filter(Boolean).join(" · ");
       list.replaceChildren(...hit.slice(0, shown).map(row));
       if (!hit.length) list.append(el("p", { class: "muted", style: "padding:10px 0", text: "No events match." }));
       more.hidden = hit.length <= shown;
@@ -1315,7 +1427,8 @@
     return el("div", {}, [
       auras ? el("h4", { class: "ev-h", text: "Buffs & debuffs" }) : null, auras,
       el("h4", { class: "ev-h", text: "Event list" }),
-      el("div", { class: "ev-filters" }, [chips, el("div", { class: "ev-pick" }, [sel, find, count])]), list, more,
+      el("div", { class: "ev-filters" }, [chips, el("div", { class: "ev-pick" }, [sel, find, count])]),
+      el("div", { class: "ev-exrow" }, [exIn, exMsg, exHelp, sum]), list, more,
     ].filter(Boolean));
   }
 
