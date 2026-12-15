@@ -46,6 +46,7 @@
       else if (head === "classes") await viewClasses(view, p[1]);
       else if (head === "records") await viewRecords(view);
       else if (head === "builds") await viewBuilds(view, p[1], p[2]);
+      else if (head === "meta") await DMMeta.viewMeta(view, p[1], DM);
       else if (head === "gear") await DMArmory.viewGear(view, p[1], DM);
       else if (head === "dungeons") await viewDungeons(view);
       else if (head === "pvp") await viewPvp(view);

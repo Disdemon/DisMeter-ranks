@@ -156,10 +156,10 @@
     return { replace: replace.slice(0, swaps), target, gain: target - s.score };
   }
 
-  function upgrades(a, DM, best) {
+  function upgrades(a, DM, best, mt) {
     const { bandOf, BANDS, scoreGear, pic, gradeColor, SLOT, KIND, MARK, upgradesPart, who, checkPart, totals, num } = H();
     if (!best || !best.lists) return [el("p", { class: "muted", text: `No line lists for ${a.class || "this class"} yet: they come from the strongest players, once DisMeter has read enough of them.` }),
-      upgradesPart(a, [])];
+      upgradesPart(a, []), metaPart(a, mt)].filter(Boolean);
     const scored = scoreGear(a.gear, best.lists), pieces = scored.filter((g) => g.slot < 41), arcs = scored.filter((g) => g.slot >= 41);
     const out = [];
     if (pieces.length) {
@@ -214,12 +214,61 @@
       }
     }
     if (arcs.length) out.push(arcanaPart(a, arcs, best));
+    out.push(metaPart(a, mt));
     out.push(panel("Next steps", [upgradesPart(a, [])]));
     out.push(el("section", { class: "pf-panel" }, [checkPart(a, best)]));
     const sum = totals(a.gear.filter((g) => g.slot < 41));
     if (sum.length) out.push(panel("Lines, added up", [el("div", { class: "pf-cols" }, sum.map((t) => el("div", { class: "pf-eff sum" }, [el("span", { text: t.name }),
       el("b", { text: t.pct ? `${+t.n.toFixed(1)}%` : num(t.n) }), el("span", { class: "muted", text: `×${t.from}` })])))], el("span", { class: "pf-hint", text: "random lines and manastones over the gear" })));
-    return out;
+    return out.filter(Boolean);
+  }
+
+  // their gear, sets, Daevanion and skills against what the class's strongest use (GET /v1/meta/<Class>.json)
+  function metaPart(a, mt) {
+    if (!mt || !(mt.slots || []).length) return null;
+    const { pic, gradeColor, SLOT, num } = H();
+    const whose = mt.source === "meta" ? `the ${mt.players} strongest Global ${a.class}s` : `the best ${a.class}s in DisMeter's logs`;
+    const bySlot = new Map(mt.slots.map((s) => [s.slot, s]));
+    const rows = [];
+    let same = 0;
+    for (const g of a.gear) {
+      const m = bySlot.get(g.slot);
+      if (!m || !m.items.length) continue;
+      const top = m.items[0], mine = m.items.find((x) => x.name === g.name);
+      const under = mine ? Math.round(mine.enchant) - (g.enchant || 0) : 0;
+      if (mine && mine === top && under < 2) { same++; continue; }  // a level under typical isn't worth a row
+      const what = !mine ? ["swap", `${top.share}% wear ${top.name}`] : mine !== top ? ["alt", `${mine.share}% wear this · ${top.share}% ${top.name}`] : ["enc", `Most wear it, typically at +${Math.round(mine.enchant)}`];
+      rows.push([what[0] === "swap" ? 0 : what[0] === "enc" ? 1 : 2, el("div", { class: `pf-mt-row k-${what[0]}` }, [
+        el("span", { class: "pf-mt-sl", text: SLOT[g.slot] || g.slot }),
+        el("span", { class: "pf-mt-it", style: `--gc:${gradeColor(g.grade)}` }, [pic(g.icon, "ac-ic sm", g.grade), el("span", { class: "pf-eq-tx" }, [
+          el("span", { class: "pf-eq-nm", text: g.name, title: g.name }), el("span", { class: "pf-eq-sub", text: `+${g.enchant || 0}${g.exceed ? ` ★${g.exceed}` : ""}` })])]),
+        el("span", { class: "pf-mt-arrow", text: "→" }),
+        what[0] === "enc" ? el("span", { class: "pf-mt-it to" }, [el("span", { class: "pf-eq-tx" }, [el("span", { class: "pf-mt-enc", text: `+${Math.round(mine.enchant)}` }),
+          el("span", { class: "pf-eq-sub", text: `${top.share}% wear it: their typical enchant` })])])
+          : el("span", { class: "pf-mt-it to", style: `--gc:${gradeColor(top.grade)}` }, [pic(top.icon, "ac-ic sm", top.grade), el("span", { class: "pf-eq-tx" }, [
+          el("span", { class: "pf-eq-nm", text: top.name, title: top.name }), el("span", { class: "pf-eq-sub", text: what[1] })])]),
+        el("b", { class: "pf-pill " + (what[0] === "swap" ? "warn" : what[0] === "enc" ? "enc" : "alt"), text: what[0] === "swap" ? "Off meta" : what[0] === "enc" ? `+${under} to go` : "Alternative" })])]);
+    }
+    rows.sort((x, y) => x[0] - y[0]);
+    const extra = [];
+    const mySets = new Map();
+    for (const g of a.gear) if (g.set && g.set.name) mySets.set(g.set.name, Math.max(mySets.get(g.set.name) || 0, g.set.worn || 0));
+    const topSet = (mt.sets || [])[0];
+    if (topSet) extra.push(el("div", { class: "pf-kv" }, [el("span", { text: "Arcana set" }), el("b", { class: mySets.has(topSet.name) ? "pf-ok" : "pf-gap", text: mySets.has(topSet.name) ? `✓ ${topSet.name}, like ${topSet.share}%` : `${topSet.share}% wear ${topSet.name}` })]));
+    const myBoards = new Map((a.boards || []).map((b) => [b.name, b.open || 0]));
+    const behind = (mt.boards || []).map((b) => [b.name, Math.round(b.open) - (myBoards.get(b.name) || 0)]).filter((x) => x[1] > 0).sort((x, y) => y[1] - x[1]);
+    if ((mt.boards || []).length) extra.push(el("div", { class: "pf-kv" }, [el("span", { text: "Daevanion" }),
+      el("b", { class: behind.length ? "pf-gap" : "pf-ok", text: behind.length ? behind.slice(0, 3).map(([n, d]) => `${n} ${d} nodes behind`).join(" · ") : "✓ At or past the median on every board" })]));
+    const levels = new Map((mt.skills || []).map((k) => [k.name, k.level]));
+    const low = (a.skills || []).filter((s) => s.category === "Active" && levels.get(s.name) && s.level < levels.get(s.name) - 0.5);
+    if (levels.size) extra.push(el("div", { class: "pf-kv" }, [el("span", { text: "Skill levels" }),
+      el("b", { class: low.length ? "pf-gap" : "pf-ok", text: low.length ? `${low.length} below the median: ${low.sort((x, y) => (levels.get(y.name) - y.level) - (levels.get(x.name) - x.level)).slice(0, 3).map((s) => `${s.name} ${s.level}/${Math.round(levels.get(s.name))}`).join(", ")}` : "✓ At or past the median" })]));
+    if (!rows.length && !extra.length) return null;
+    return panel("Against the meta", [
+      el("p", { class: "muted pf-small", text: `What ${whose} use, piece by piece. ${same} of their pieces already match the most worn, at or near its typical enchant.` }),
+      rows.length ? el("div", { class: "pf-mt" }, rows.map((r) => r[1])) : null, ...extra,
+      el("a", { class: "linkish pf-small", href: `#/meta/${a.class}`, text: `The whole ${a.class} meta ›` })],
+      el("span", { class: "pf-hint", text: mt.source === "meta" ? "Global" : "DisMeter's logs" }));
   }
 
   function arcanaPart(a, arcs, best) {
@@ -258,20 +307,23 @@
   }
 
   // ---- Skills ----
-  function skills(a) {
+  function skills(a, mt) {
     const { pic, num } = H();
+    const meta = new Map([...((mt && mt.skills) || []), ...((mt && mt.passives) || [])].map((k) => [k.name, k.level]));
     const daev = new Map();
     for (const b of a.boards || []) for (const t of b.skills || []) { const e = effect(t); if (e) daev.set(e.name, (daev.get(e.name) || 0) + e.v); }
     const tile = (s, stigma) => el("div", { class: "pf-skill" + (s.equipped ? " eq" : "") + (s.learned === false ? " no" : ""), title: s.name }, [
       el("span", { class: "pf-skill-ic" }, [pic(s.icon, "ac-ic"), s.level ? el("b", { text: String(s.level) }) : null, stigma && s.equipped ? el("i", { class: "pf-check", text: "✓" }) : null]),
       el("span", { class: "pf-eq-tx" }, [el("span", { class: "pf-eq-nm", text: s.name }),
-        el("span", { class: "pf-eq-sub", text: daev.get(s.name) ? `incl. +${daev.get(s.name)} Daevanion` : s.learned === false ? `Unlocks at Lv ${s.needLevel || "?"}` : s.needLevel ? `Learned at Lv ${s.needLevel}` : "" })])]);
+        el("span", { class: "pf-eq-sub", text: daev.get(s.name) ? `incl. +${daev.get(s.name)} Daevanion` : s.learned === false ? `Unlocks at Lv ${s.needLevel || "?"}` : s.needLevel ? `Learned at Lv ${s.needLevel}` : "" }),
+        meta.get(s.name) && s.learned !== false ? el("span", { class: "pf-meta-lv" + (s.level < meta.get(s.name) - 0.5 ? " low" : ""), text: `meta ${+meta.get(s.name).toFixed(1)}` }) : null])]);
     const act = (a.skills || []).filter((s) => s.category === "Active"), pas = (a.skills || []).filter((s) => s.category !== "Active"), stg = a.stigmas || [];
     const sorted = (xs) => xs.slice().sort((x, y) => (y.learned !== false) - (x.learned !== false) || y.equipped - x.equipped || y.level - x.level);
     const sec = (t, xs, sub, stigma) => xs.length ? panel(t, [el("div", { class: "pf-skills" }, sorted(xs).map((s) => tile(s, stigma)))], el("span", { class: "pf-hint", text: sub })) : null;
     return [el("div", { class: "pf-legend" }, [el("span", {}, [el("i", { class: "pf-sw eq" }), "On the skill bar"]), el("span", {}, [el("i", { class: "pf-sw" }), "Learned"]),
       el("span", {}, [el("i", { class: "pf-sw no" }), "Not learned yet"]), el("span", {}, [el("i", { class: "pf-check", text: "✓" }), "Equipped stigma"]),
-      el("span", { class: "pf-hint" }, [el("b", { class: "pf-lvb", text: "16" }), " Skill level, Daevanion included"])]),
+      el("span", { class: "pf-hint" }, [el("b", { class: "pf-lvb", text: "16" }), " Skill level, Daevanion included"]),
+      meta.size ? el("span", { class: "pf-hint" }, [el("span", { class: "pf-meta-lv low", text: "meta 18" }), " the class's median: red when theirs is below"]) : null]),
       sec("Active skills", act, `${act.length} skills · ${act.filter((s) => s.equipped).length} on the bar`),
       sec("Passive skills", pas, `${pas.length} skills`),
       sec("Stigmas", stg, `${stg.length} · ${stg.filter((s) => s.equipped).length} equipped${stg.some((s) => s.learned === false) ? ` · ${stg.filter((s) => s.learned === false).length} not learned` : ""}`, true)]
@@ -399,26 +451,132 @@
     return svg;
   }
 
+
+  // ---- Compare: side by side with another character DisMeter knows ----
+  function compareTab(a, DM, bestA, query) {
+    const { num, pic, gradeColor, SLOT, scoreGear, bandOf, totals } = H();
+    const host = el("div", { class: "pf-tabbody" });
+    const input = el("input", { class: "pf-vs-in", type: "search", placeholder: "Another character's name", "aria-label": "Another character's name", autocomplete: "off", spellcheck: "false" });
+    const list = el("div", { class: "pf-vs-list", role: "listbox" });
+    let timer = 0;
+    input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(find, 200); });
+    async function find() {
+      const q = input.value.trim();
+      if (q.length < 2) { list.replaceChildren(); return; }
+      const d = await apiJSON(`v1/search.json?q=${encodeURIComponent(q)}`).catch(() => null);
+      const low = q.toLocaleLowerCase();
+      const rows = ((d && d.characters) || []).filter((c) => c.name.toLocaleLowerCase().startsWith(low) && !(c.server === a.server && c.name === a.name)).slice(0, 8);
+      list.replaceChildren(...(rows.length ? rows.map((c) => el("button", { class: "pf-vs-opt", role: "option", style: ccStyle(c.class) || null, onclick: () => load(c.server, c.name) }, [
+        c.class ? classIcon(c.class, "pf-ci") : null, el("b", { text: c.name }), el("span", { class: "muted", text: `${c.class || ""} · server ${c.server}` })]))
+        : [el("p", { class: "muted pf-small", text: "Nobody by that name in DisMeter's logs." })]));
+    }
+    const out = el("div", { class: "pf-tabbody" });
+    host.append(el("section", { class: "pf-panel pf-vs-pick" }, [el("div", { class: "pf-hd" }, [el("h3", { text: "Compare with" }),
+      el("span", { class: "pf-hint", text: "anyone in DisMeter's logs whose name isn't hidden" })]), input, list]), out);
+    async function load(server, name) {
+      list.replaceChildren(); input.value = name;
+      out.replaceChildren(el("p", { class: "muted", text: `Looking up ${name}…` }));
+      let b;
+      try { b = await armoryOf(server, name); } catch (e) { b = null; }
+      if (!b || !(b.gear || []).length) { out.replaceChildren(el("p", { class: "muted", text: `No armory for ${name}: NCSoft's page didn't answer, or they can't be looked up.` })); return; }
+      const bestB = b.class === a.class ? bestA : await linesOf(b.class);
+      query.vs = `${server}/${encodeURIComponent(name)}`;
+      history.replaceState(null, "", location.hash.split("?")[0] + `?tab=vs&vs=${query.vs}`);
+      out.replaceChildren(...sideBySide(a, b, bestA, bestB, DM));
+    }
+    if (query.vs) { const [sv, ...nm] = query.vs.split("/"); if (/^\d+$/.test(sv) && nm.length) setTimeout(() => load(+sv, decodeURIComponent(nm.join("/")))); }
+    return [host];
+
+    function sideBySide(a, b, la, lb, DM) {
+      const score = (x, l) => { if (!l || !l.lists) return { all: null, by: new Map() };
+        const sc = scoreGear(x.gear.map((g) => Object.assign({}, g)), l.lists).filter((g) => g.slot < 41);
+        return { all: sc.length ? Math.round(sc.reduce((t, g) => t + g._score.score, 0) / sc.length) : null, by: new Map(sc.map((g) => [g.slot, g._score.score])) }; };
+      const sa = score(a, la), sb = score(b, lb);
+      const stat = (x, t) => ((x.stats || []).find((s) => s.type === t) || {}).value;
+      const nodes = (x) => (x.boards || []).reduce((t, bd) => t + (bd.open || 0), 0);
+      const who = (x, side) => el("a", { class: `pf-vs-who ${side}`, href: DMLog.charHref(x.server, x.name), style: ccStyle(x.class) || null }, [
+        x.picture ? el("img", { class: "pf-vs-pic", src: x.picture, alt: "", referrerpolicy: "no-referrer" }) : el("span", { class: "pf-vs-pic none" }, [classIcon(x.class, "pf-ci")]),
+        el("span", { class: "pf-eq-tx" }, [el("b", { class: "pf-vs-nm", text: x.name }), el("span", { class: "pf-eq-sub", text: `${x.class} · Lv ${x.level} · ${x.serverName || x.server}` })])]);
+      // a measure, both sides: each its bar against the larger, the better one bold, and the gap
+      const row = (k, va, vb, f = num, higher = true) => {
+        if (va == null && vb == null) return null;
+        const top = Math.max(Math.abs(va || 0), Math.abs(vb || 0)) || 1, wa = va != null && vb != null && (higher ? va > vb : va < vb), wb = va != null && vb != null && (higher ? vb > va : vb < va);
+        return el("div", { class: "pf-vs-row" }, [el("span", { class: "pf-vs-k", text: k, title: k }),
+          el("b", { class: "n a" + (wa ? " win" : ""), text: va != null ? f(va) : "—" }),
+          el("span", { class: "pf-vs-bars" }, [el("i", { class: "a", style: `width:${(100 * Math.abs(va || 0)) / top}%` }), el("i", { class: "b", style: `width:${(100 * Math.abs(vb || 0)) / top}%` })]),
+          el("b", { class: "n b" + (wb ? " win" : ""), text: vb != null ? f(vb) : "—" }),
+          el("span", { class: "n pf-vs-d", text: va != null && vb != null && va !== vb ? `${va > vb ? "+" : "−"}${f(Math.abs(va - vb))}` : "" })]);
+      };
+      const head = el("div", { class: "pf-vs-head" }, [who(a, "a"), el("span", { class: "pf-vs-x", text: "vs" }), who(b, "b")]);
+      const main = panel("At a glance", [row("Combat power", a.power, b.power), row("Item level", stat(a, "ItemLevel"), stat(b, "ItemLevel")),
+        row("Line score", sa.all, sb.all), row("Daevanion nodes", nodes(a), nodes(b)), row("Titles", (a.titles || {}).owned, (b.titles || {}).owned)].filter(Boolean),
+        el("span", { class: "pf-hint" }, [el("i", { class: "pf-led", style: "background:var(--cmp-a)" }), ` ${a.name}  `, el("i", { class: "pf-led", style: "background:var(--cmp-b)" }), ` ${b.name}`]));
+      const names = [...new Set([...(a.stats || []), ...(b.stats || [])].filter((s) => s.type !== "ItemLevel").map((s) => s.name))];
+      const val = (x, n) => ((x.stats || []).find((s) => s.name === n) || {}).value;
+      const attrs = panel("Attributes", names.map((n) => row(n.replace(/ \[.*\]$/, ""), val(a, n), val(b, n))).filter(Boolean));
+      const byA = new Map(a.gear.map((g) => [g.slot, g])), byB = new Map(b.gear.map((g) => [g.slot, g]));
+      const slots = [...new Set([...byA.keys(), ...byB.keys()])].sort((x, y) => x - y);
+      const mini = (g, sc, other) => g ? el("button", { class: "pf-vs-eq", style: `--gc:${gradeColor(g.grade)}`, onclick: () => openItem(g) }, [
+        el("span", { class: "pf-eq-ic" }, [pic(g.icon, "ac-ic sm", g.grade)]),
+        el("span", { class: "pf-eq-tx" }, [el("span", { class: "pf-eq-nm", text: g.name }),
+          el("span", { class: "pf-eq-sub" }, [el("span", { class: other && (g.enchant || 0) + (g.exceed || 0) > (other.enchant || 0) + (other.exceed || 0) ? "pf-up" : "",
+            text: `+${g.enchant || 0}${g.exceed ? ` ★${g.exceed}` : ""}` }), sc != null ? el("span", { class: `ls-${bandOf(sc).toLowerCase()}`, text: ` · lines ${sc}` }) : null])])])
+        : el("span", { class: "muted pf-small", text: "—" });
+      const gear = panel("Gear, slot by slot", [el("div", { class: "pf-vs-gear" }, slots.map((sl) => el("div", { class: "pf-vs-slot" }, [
+        mini(byA.get(sl), sa.by.get(sl), byB.get(sl)), el("span", { class: "pf-vs-sl", text: SLOT[sl] || sl }), mini(byB.get(sl), sb.by.get(sl), byA.get(sl))])))],
+        el("span", { class: "pf-hint", text: "green: the higher enchant" }));
+      const bnames = [...new Set([...(a.boards || []), ...(b.boards || [])].map((x) => x.name))];
+      const open = (x, n) => ((x.boards || []).find((bd) => bd.name === n) || {}).open;
+      const daev = bnames.length ? panel("Daevanion", bnames.map((n) => row(n, open(a, n), open(b, n)))) : null;
+      const ta = new Map(totals(a.gear.filter((g) => g.slot < 41)).map((t) => [t.name + (t.pct ? " %" : ""), t]));
+      const tb = new Map(totals(b.gear.filter((g) => g.slot < 41)).map((t) => [t.name + (t.pct ? " %" : ""), t]));
+      const keys = [...new Set([...ta.keys(), ...tb.keys()])].sort((x, y) => ((tb.get(y) || {}).from || 0) + ((ta.get(y) || {}).from || 0) - ((tb.get(x) || {}).from || 0) - ((ta.get(x) || {}).from || 0)).slice(0, 16);
+      const lines = keys.length ? panel("Lines, added up", keys.map((k) => { const pct = k.endsWith(" %"), f = (v) => pct ? `${+v.toFixed(1)}%` : num(v);
+        return row(k.replace(/ %$/, ""), ta.has(k) ? ta.get(k).n : 0, tb.has(k) ? tb.get(k).n : 0, f); }), el("span", { class: "pf-hint", text: "random lines and manastones over the gear, the most common first" })) : null;
+      return [head, main, el("div", { class: "pf-two" }, [el("div", {}, [gear]), el("div", {}, [attrs, daev, lines])])];
+    }
+  }
+
   // the whole page: replaces log.js's head and wraps its sections under "Raids & logs"
+  const armoryOf = (server, name, fresh) => apiJSON(`v1/armory/${server}/${encodeURIComponent(name)}.json${fresh ? "?fresh=1" : ""}`);
+  const linesOf = (cls) => /^[A-Z][a-z]+$/.test(cls || "") ? apiJSON(`v1/builds/lines/${cls}.json`).catch(() => null) : Promise.resolve(null);
+  const metaOf = (cls) => /^[A-Z][a-z]+$/.test(cls || "") ? apiJSON(`v1/meta/${cls}.json`).catch(() => null) : Promise.resolve(null);
+  const REFRESH = 300;  // the server looks again once what it has is this old (armory.REFRESH)
+
   async function render(server, name, DM, parts) {
     let a;
-    try { a = await apiJSON(`v1/armory/${server}/${encodeURIComponent(name)}.json`); } catch (e) { return false; }
+    try { a = await armoryOf(server, name, parts.fresh); } catch (e) { return false; }
     if (!a || !(a.gear || []).length) return false;
-    const best = /^[A-Z][a-z]+$/.test(a.class || "") ? await apiJSON(`v1/builds/lines/${a.class}.json`).catch(() => null) : null;
+    const [best, mt] = await Promise.all([linesOf(a.class), metaOf(a.class)]);
     const tabs = [["overview", "Overview", () => overview(a, DM, go)]];
     if (parts.perf) tabs.push(["logs", "Raids & logs", () => [parts.perf]]);
-    tabs.push(["daev", "Daevanion", () => daevanion(a, DM)], ["up", "Upgrades", () => upgrades(a, DM, best)], ["skills", "Skills", () => skills(a)],
-      ["titles", "Titles", () => titles(a)], ["hist", "History", () => historyTab(a, DM)]);
+    tabs.push(["daev", "Daevanion", () => daevanion(a, DM)], ["up", "Upgrades", () => upgrades(a, DM, best, mt)], ["skills", "Skills", () => skills(a, mt)],
+      ["titles", "Titles", () => titles(a)], ["hist", "History", () => historyTab(a, DM)], ["vs", "Compare", () => compareTab(a, DM, best, query)]);
     const made = new Map(), pane = el("div", { class: "pf-pane" });
     const bar = el("nav", { class: "pf-tabs", role: "tablist" }, tabs.map(([id, label]) => el("button", { class: "pf-tab", role: "tab", "data-tab": id, onclick: () => go(id) }, [
       el("span", { text: label }), id === "up" ? el("span", { class: "pf-tc" }) : null])));
+    const query = { vs: (/[?&]vs=([^&]+)/.exec(location.hash) || [])[1] || "", set(k, v) { this[k] = v; go(current); } };
+    let current = "overview";
     function go(id) {
+      current = id;
       for (const t of bar.children) { const on = t.dataset.tab === id; t.classList.toggle("on", on); t.setAttribute("aria-selected", on ? "true" : "false"); }
       if (!made.has(id)) made.set(id, el("div", { class: "pf-tabbody" }, tabs.find((t) => t[0] === id)[2]().filter(Boolean)));
       pane.replaceChildren(made.get(id));
-      history.replaceState(null, "", location.hash.split("?")[0] + (id === "overview" ? "" : `?tab=${id}`));
+      const q = [id === "overview" ? "" : `tab=${id}`, id === "vs" && query.vs ? `vs=${query.vs}` : ""].filter(Boolean).join("&");
+      history.replaceState(null, "", location.hash.split("?")[0] + (q ? `?${q}` : ""));
     }
-    const page = el("div", { class: "pf" }, [hero(a, parts.c, parts), bar, pane]);
+    // look them up again on NCSoft's page (the server allows it once what it has is REFRESH old)
+    const age = () => Date.now() / 1000 - (a.fetched || 0);
+    const refresh = el("button", { class: "pf-act", onclick: async () => {
+      refresh.disabled = true; refresh.textContent = "Refreshing…";
+      const again = Object.assign({}, parts, { head: page, fresh: true });
+      const ok = await render(server, name, DM, again).catch(() => false);
+      if (!ok) { refresh.disabled = false; refresh.textContent = "Couldn't refresh: try later"; }
+    } }, ["↻ Refresh"]);
+    if (age() < REFRESH) { refresh.disabled = true; refresh.title = `Looked up ${H().ago(a.fetched)}: it can be looked up again in ${Math.ceil((REFRESH - age()) / 60)} min`; }
+    else refresh.title = "Look them up again on NCSoft's character page";
+    const acts = el("div", { class: "pf-acts" }, [refresh]);
+    const page = el("div", { class: "pf" }, [hero(a, parts.c, parts), el("div", { class: "pf-tabrow" }, [bar, acts]), pane]);
     parts.head.replaceWith(page);
     if (parts.perf) parts.perf.remove();  // shown under "Raids & logs" only
     const want = (/[?&]tab=([a-z]+)/.exec(location.hash) || [])[1];
