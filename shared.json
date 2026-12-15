@@ -1,5 +1,5 @@
 {
- "built": "2026-12-15T05:48:45Z",
+ "built": "2026-12-15T09:07:45Z",
  "files": {
   "shared/2100003.json.gz": "0dd4e155ab1efb42bae705c2c58b62fe314fad4746570d65afed8d83df8a033d",
   "shared/2100077.json.gz": "74a3c3f5316f6d20030d33c83ef499dec70deb3f12332c3418092ae2c93406dd",
@@ -11,7 +11,7 @@
   "shared/2300171.json.gz": "6217c7be85b91b5fe85389843552676961db56cd443343209cfc60b8622fa32c",
   "shared/2300283.json.gz": "a15a4f76ac1fd110e335c101d6744f81cf2688c7dc8a8b2f240f3d8008102a0a",
   "shared/2300284.json.gz": "54d629e1740d740ee43231ca483eb4ade44b34453f61af438428ef9a26fd1adc",
-  "shared/2300290.json.gz": "b6f650e4b7f332f70b8f048c115c8754723d61a0358057a1d333c8fd4f49f635",
+  "shared/2300290.json.gz": "341b06fc1a9aa980c17c980172e6034845751da8f9e249e4465625aab38f7694",
   "shared/2300311.json.gz": "ea9a3745091a14d59262ba05eaf31acb21d789ee76190bc7ad06e2eb5a00c97f",
   "shared/2300312.json.gz": "d0c475c532c42db5e409ec3d148aa587241ede0c127df0ab92068c0a49a3c30b",
   "shared/2300371.json.gz": "0c15c29f6a69fa534248f81c5470bfc5bfde0cc9ffd86c4a32db0e887bf72fe0",
@@ -49,7 +49,7 @@
   "shared/2330707.json.gz": "7ab5e4fd1745398651e23cb722d37a44a967b4eccbeb96adc9f33fddbe0d89b9",
   "shared/2330708.json.gz": "200a2c7dda0d3ccc3b9bb34142831099a9e82c0fe0faf0cec1c36070076e3698",
   "shared/2330709.json.gz": "85d81dfc2fda9297f89f521126b2a9c7993847d978d6afdc78485715c921f310",
-  "shared/2340113.json.gz": "8abc1433b754dfb1c39893ce9bc96d268be843d4dd95c864abeb3e713674b8d8",
+  "shared/2340113.json.gz": "8e248b3399ed52bac954ff246855cf768ac8983c70afbfcbb6f41890d965efed",
   "shared/2340120.json.gz": "f5e09ae826b4dfa84c5f96fa209391e09d121aba1f912f5d1985bae00b1447f0",
   "shared/2340601.json.gz": "fb801bd19467a629d5f3f733cbf17727a4fd4c9187dfbb36e97f6dbb62b30be4",
   "shared/2340615.json.gz": "0a4035fa6434ee9467bcc6cf727836da41d8f7bf59523b2e3fffd66e21655e47",
@@ -80,9 +80,9 @@
   "shared/2980218.json.gz": "28f2de40cf535eda6973593c899b21745de6c1a7387395d0d9e5544a210347b7",
   "shared/2980219.json.gz": "b60e5b0bb791ab0ed0daff28056f10fe0fefebdb19c5326a9079037c06ff88c9",
   "shared/2980229.json.gz": "9782827a7bd827d627adc764fade59d9b355d42473f96d25b84b11f6b9e01a95",
-  "shared/all.json.gz": "6ad22d1478e5347a183c4976a0f177227c7f1b0fe36bb771485a50988c833a8f"
+  "shared/all.json.gz": "f99a9e5ffbdec7e771e5d622bd48142446d31bc3dd29ab8fccd313684ea05cf5"
  },
  "format": "dismeter-shared-1",
  "key": "vigil-ranks-1",
- "sig": "/os0SoyMsW+NwrbD+v7mnX08SFO+NHlEOD7CAMAfjbkV5ZP08r7JwgIu+CYqcWw+qxIn5jcsMU/GXbOZeLeLDA=="
+ "sig": "M4Odog4rkNG6Medz/cBEmAKdbhhnKbfpIV73m1yhCNE/5cUGPzPsZYlA7/H+qImW3KeG1w99t3iOpS/qXm/dCw=="
 }
