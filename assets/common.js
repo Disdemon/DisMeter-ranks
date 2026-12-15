@@ -233,6 +233,26 @@ function withArt(node, npc, map) {
   return node;
 }
 
+// Confidence, as NotMeter grades its class figures: how many ranked kills they stand on.
+// A from 250, B from 100, C from 40, D under that (a rough guide only).
+const GRADES = [[250, "A"], [100, "B"], [40, "C"], [0, "D"]];
+function gradeEl(n) {
+  const g = GRADES.find(([m]) => n >= m)[1];
+  return el("span", { class: `grade g-${g}`, text: g,
+    title: `Confidence ${g}: ${n} ranked kills (A from 250, B from 100, C from 40)` });
+}
+// A class's week on week (ranks doc "trend"): the same named characters' best DPS this week against last week.
+// Up or down only when a sign test says the change is real; otherwise inconclusive. Arrow and number, never colour alone.
+function trendEl(t) {
+  if (!t) return el("span", { class: "trend none", text: "—", title: "Too few of the same characters ranked both weeks to compare" });
+  const sign = t.change > 0 ? "+" : "", ch = `${sign}${t.change}%`;
+  const word = t.verdict === "up" ? "Up" : t.verdict === "down" ? "Down" : "Inconclusive";
+  return el("span", { class: `trend t-${t.verdict}`,
+    title: `${word} week on week: median ${ch} across ${t.n} characters ranked both weeks (${t.up} better, ${t.down} worse)` }, [
+    el("i", { "aria-hidden": "true", text: t.verdict === "up" ? "▲" : t.verdict === "down" ? "▼" : "~" }),
+    el("span", { text: t.verdict === "inconclusive" ? `${ch}?` : ch })]);
+}
+
 // what the parse colours mean
 function pzLegend() {
   const tiers = [["grey", "0–24"], ["green", "25–49"], ["blue", "50–74"], ["purple", "75–94"], ["orange", "95–98"], ["pink", "99"], ["gold", "100"]];
