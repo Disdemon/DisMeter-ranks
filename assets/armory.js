@@ -257,7 +257,7 @@
       el("b", { class: "up-how", text: `${b.total - b.open} left` })]))]);
     if (!groups.length) return el("p", { class: "muted", text: "Nothing left to do that NCSoft's page shows: every piece at its most." });
     const SHOWN = 6;
-    return el("div", { class: "up" }, groups.map(([t, sub, rows]) => {
+    return el("div", { class: "up-groups" }, groups.map(([t, sub, rows]) => {
       rows.forEach((r, i) => { if (i >= SHOWN) r.hidden = true; });
       const more = rows.length > SHOWN ? el("button", { class: "linkish ac-more", text: `All ${rows.length} ›`, onclick: () => { rows.forEach((r) => { r.hidden = false; }); more.remove(); } }) : null;
       return el("div", { class: "up-g" }, [el("h4", {}, [t, el("span", { class: "muted up-c", text: ` · ${rows.length}` })]), el("p", { class: "muted up-sub", text: sub }), ...rows, more]);

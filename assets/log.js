@@ -112,31 +112,111 @@
         if (bp >= 0) t.querySelector(".v").classList.add("pv", `pz-${pzTier(bp)}`); return t; })() : null,
     ]));
 
-    // mode tabs drive the chart + table
-    let mode = "done";
-    let open = null;  // player index (or, by ability, the skill) whose detail is open
-    let by = "player";  // by player, or by the ability that dealt it
+    // ---- the report: view tabs over one filter (a part of the fight, a player), as Warcraft Logs' report pages.
+    // The filter is kept in the address (?view=&from=&to=&src=), so a link opens the same view.
+    const VIEWS = [["summary", "Summary"], ["done", "Damage done"], ["healing", "Healing"], ["taken", "Damage taken"],
+      ...(log.replay ? [["casts", "Casts"], ["buffs", "Buffs"], ["debuffs", "Debuffs"]] : []),
+      ["deaths", deaths.length ? `Deaths ${deaths.length}` : "Deaths"], ["mech", "Mechanics"], ...(log.replay ? [["events", "Events"]] : [])];
+    const q = new URLSearchParams(location.hash.split("?")[1] || "");
+    let current = VIEWS.some((v) => v[0] === q.get("view")) ? q.get("view") : "summary";
+    let src = q.has("src") && log.players[+q.get("src")] ? +q.get("src") : null;  // a player the views are about
     let win = null, rp = null;  // a part of the fight picked on the graph; the replay, fetched for it
-    let metric = "dps";  // damage done as dealt, or rDPS: with what their buffs added to others and without what others' added
-    const castsP = log.replay ? castsPanel(log, id) : null;
+    if (q.has("from") && q.has("to")) { const f = Math.max(0, +q.get("from")), t = Math.min(secs, +q.get("to")); if (t - f >= 0.5) win = [f, t]; }
+    let open = src, by = "player", metric = "dps", sub = null;  // the open row; by player or ability; DPS or rDPS; casts' / auras' open row
     let phases = [];  // [{label, a, b, title}]: the guide's HP phases and the stagger down windows, as one-click parts
-    const tabs = el("div", { class: "tabs" }, MODES.map((m) => el("button", {
-      class: "tab" + (m.id === mode ? " on" : ""), "data-m": m.id, text: m.label,
-      onclick: () => { mode = m.id; open = null; sync(); } })));
-    const chartHost = el("div", { class: "bd" });
-    const tableHost = el("div", { class: "bd", style: "padding-top:4px" });
-    async function setWin(w) {
-      win = w; open = null;
-      if (w && log.replay && !rp) {
-        try { rp = await loadReplay(id); } catch (e) { rp = false; }
-      }
-      sync();
-      if (castsP) castsP.setWin(w);
+    const needsRp = (v) => ["casts", "buffs", "debuffs", "events"].includes(v) || (win && ["summary", "done", "healing", "taken"].includes(v));
+    const tabBar = el("nav", { class: "rv-tabs", role: "tablist", "aria-label": "Report views" }, [
+      ...VIEWS.map(([k, label]) => el("button", { class: "rv-tab", role: "tab", "data-v": k, text: label, onclick: () => setView(k) })),
+      log.replay ? el("a", { class: "rv-tab rv-replay", href: `#/log/${id}/replay${win ? `/${win[0].toFixed(1)}` : ""}` }, ["▶ Replay"]) : null]);
+    const filterBar = el("div", { class: "rv-filter" }), pane = el("div", { class: "rv-pane" });
+    view.append(el("div", { class: "rv" }, [tabBar, filterBar, pane]));
+    function writeUrl() {
+      const p = new URLSearchParams();
+      if (current !== "summary") p.set("view", current);
+      if (win) { p.set("from", win[0].toFixed(1)); p.set("to", win[1].toFixed(1)); }
+      if (src != null) p.set("src", String(src));
+      const str = p.toString();
+      history.replaceState(null, "", location.hash.split("?")[0] + (str ? `?${str}` : ""));
+      const rl = tabBar.querySelector(".rv-replay");
+      if (rl) rl.setAttribute("href", `#/log/${id}/replay${win ? `/${win[0].toFixed(1)}` : ""}`);
     }
-    function sync() {
-      for (const t of tabs.children) t.classList.toggle("on", t.dataset.m === mode);
-      chartHost.innerHTML = ""; tableHost.innerHTML = "";
-      chartHost.append(timeChart(log, mode, DM, win, setWin));
+    function setView(v) { current = v; open = src; sub = null; draw(); }
+    function setWin(w) { win = w; open = src; sub = null; draw(); }
+    function setSrc(p) { src = p; open = p; sub = null; draw(); }
+    function filters() {
+      const sel = el("select", { "aria-label": "Player", onchange: (e) => setSrc(e.target.value === "" ? null : +e.target.value) }, [
+        el("option", { value: "", text: "Everyone" }),
+        ...log.players.map((pl, k) => [k, who(log, k)]).sort((x, y) => x[1].name.localeCompare(y[1].name))
+          .map(([k, w]) => el("option", { value: String(k), text: `${w.name} · ${CLASSES[w.cls] || "?"}`, selected: k === src ? "" : null }))]);
+      return [
+        phases.length ? el("div", { class: "ph-chips", role: "group", "aria-label": "Phases" }, [
+          el("button", { class: "evc" + (win ? "" : " on"), text: "Whole fight", "aria-pressed": String(!win), onclick: () => setWin(null) }),
+          ...phases.map((ph) => {
+            const on = !!win && Math.abs(win[0] - ph.a) < 0.05 && Math.abs(win[1] - ph.b) < 0.05;
+            return el("button", { class: "evc" + (on ? " on" : "") + (ph.down ? " down" : ""), text: ph.label, title: ph.title, "aria-pressed": String(on),
+              onclick: () => setWin(on ? null : [ph.a, ph.b]) });
+          })]) : null,
+        el("div", { class: "rv-frow" }, [
+          win ? el("span", { class: "win-on" }, [el("span", { class: "win-sw" }), "Showing ", el("b", { text: `${clock(win[0])} – ${clock(win[1])}` }),
+            ` (${(win[1] - win[0]).toFixed(1)} s)`, el("button", { class: "btn-x", text: "✕ Whole fight", onclick: () => setWin(null) })])
+            : el("span", { class: "muted win-hint", text: "Drag across the graph to look at part of the fight; every view follows." }),
+          el("span", { class: "spacer" }),
+          el("label", { class: "rv-who" }, [el("span", { class: "muted", text: "Player" }), sel])])];
+    }
+    let drawn = 0;
+    async function draw() {
+      const mine = ++drawn;
+      for (const t of tabBar.querySelectorAll(".rv-tab[data-v]")) { const on = t.dataset.v === current; t.classList.toggle("on", on); t.setAttribute("aria-selected", String(on)); }
+      writeUrl();
+      filterBar.replaceChildren(...filters().filter(Boolean));
+      if (needsRp(current) && log.replay && !rp) {
+        pane.replaceChildren(el("p", { class: "muted", text: "Loading the replay…" }));
+        try { rp = await loadReplay(id); } catch (e) { rp = false; }
+        if (mine !== drawn) return;
+      }
+      pane.replaceChildren(...viewOf(current).filter(Boolean));
+    }
+    const chartPanel = (mode) => el("div", { class: "panel rv-chart" }, [el("div", { class: "bd" }, [timeChart(log, MODES.some((m) => m.id === mode) ? mode : "done", DM, win, setWin)])]);
+    const a0 = () => (win ? win[0] : 0), b0 = () => (win ? win[1] : secs);
+    function viewOf(v) {
+      if (v === "summary") return summaryView();
+      if (v === "done" || v === "healing" || v === "taken") return meterView(v);
+      if (v === "casts" || v === "buffs" || v === "debuffs") {
+        if (!rp) return [el("p", { class: "muted", text: "Couldn't load the replay." })];
+        const toggle = (k) => { sub = sub === k ? null : k; draw(); };
+        const body = v === "casts" ? castsView(log, rp, a0(), b0(), sub != null ? sub : src, toggle) : auraView(log, rp, a0(), b0(), v === "debuffs", sub, toggle);
+        return [chartPanel("done"), el("div", { class: "panel" }, [el("div", { class: "hd" }, [el("span", { text: VIEWS.find((x) => x[0] === v)[1] }),
+          el("span", { class: "sub", text: win ? `${clock(win[0])} – ${clock(win[1])}` : "the whole fight" })]), el("div", { class: "bd" }, [body])])];
+      }
+      if (v === "deaths") {
+        const ds = deaths.filter((d) => (src == null || d.p === src) && d.at >= a0() && d.at <= b0());
+        return [chartPanel("taken"), el("div", { class: "panel" }, [
+          el("div", { class: "hd" }, [el("span", { text: "Deaths" }), el("span", { class: "sub", text: "the last hits and heals before each one" })]),
+          el("div", { class: "bd" }, ds.length ? ds.map((d) => deathCard(log, d, id)) : [el("p", { class: "muted", text: deaths.length ? "No deaths in this filter." : "Nobody died." })])])];
+      }
+      if (v === "mech") {
+        const casts = (log.meter.casts || []).filter((c) => c.at >= a0() && c.at <= b0()).sort((x, y) => x.at - y.at);
+        return [chartPanel("done"), el("div", { class: "panel" }, [
+          el("div", { class: "hd" }, [el("span", { text: "Boss casts" }), el("span", { class: "sub", text: `${casts.length} casts · big ones marked ◆` })]),
+          el("div", { class: "bd casts" }, casts.length ? casts.map((c) => {
+            const raw = (log.raw || []).find((x) => x[1] === c.skill && Math.abs(x[2] - c.at) < 1);
+            return el("div", { class: "crow" + (c.big ? " big" : "") }, [
+              log.replay ? el("a", { class: "t", href: `#/log/${id}/replay/${Math.max(0, c.at - 2).toFixed(1)}`, title: "Watch it", text: clock(c.at) }) : el("span", { class: "t", text: clock(c.at) }),
+              el("span", { class: "mk", text: c.big ? "◆" : "·" }),
+              el("span", { class: "nm", text: c.name || `Skill ${c.skill}` }),
+              el("span", { class: "hp", title: "The boss's health when it began the cast", text: raw && raw[4] >= 0 ? `${(raw[4] / 10).toFixed(1)}% HP` : "" }),
+              el("span", { class: "s", text: c.secs ? `${c.secs.toFixed(1)}s cast` : "instant" })]);
+          }) : [el("p", { class: "muted", text: "No boss casts in this part." })])]), staggerPanel(log)];
+      }
+      if (v === "events") {
+        if (!rp) return [el("p", { class: "muted", text: "Couldn't load the replay." })];
+        return [chartPanel("done"), el("div", { class: "panel" }, [el("div", { class: "hd" }, [el("span", { text: "Events" }),
+          el("span", { class: "sub", text: "every hit, heal, cast and buff the uploader's DisMeter saw" })]), el("div", { class: "bd" }, [eventsView(log, id, rp, { a: a0(), b: b0(), src })])])];
+      }
+      return [];
+    }
+    // the damage, healing or taken view: the graph, then the table by player or by ability
+    function meterView(mode) {
       const rOk = mode === "done" && log.meter.rated && !win && by === "player";
       let L = win ? windowed(log, rp || null, win[0], win[1]) : log;
       const noAb = !!win && !L.full;
@@ -144,61 +224,47 @@
       const bar = el("div", { class: "win-bar" }, [
         el("div", { class: "seg by-seg" }, [["player", "By player"], ["ability", "By ability"]].map(([k, label]) =>
           el("button", { class: "seg-b" + (by === k || (k === "player" && noAb) ? " on" : ""), text: label, disabled: k === "ability" && noAb ? "" : null,
-            title: k === "ability" && noAb ? "Needs the replay, which this log doesn't have" : "", onclick: () => { by = k; open = null; sync(); } }))),
+            title: k === "ability" && noAb ? "Needs the replay, which this log doesn't have" : "", onclick: () => { by = k; open = src; draw(); } }))),
         rOk ? el("div", { class: "seg by-seg", title: "rDPS: their damage plus what their buffs added to others' hits, less what others' buffs added to theirs" },
           [["dps", "DPS"], ["rdps", "rDPS"]].map(([k, label]) => el("button", { class: "seg-b" + (metric === k ? " on" : ""), text: label,
-            onclick: () => { metric = k; open = null; sync(); } }))) : null,
-        win ? el("span", { class: "win-on" }, [el("span", { class: "win-sw" }), "Showing ", el("b", { text: `${clock(win[0])} – ${clock(win[1])}` }),
-          ` (${(win[1] - win[0]).toFixed(1)} s)`, L.full ? null : el("span", { class: "muted", text: " · amounts only: this log has no replay" }),
-          el("button", { class: "btn-x", text: "✕ Whole fight", onclick: () => setWin(null) })])
-          : el("span", { class: "muted win-hint", text: "Drag across the graph to look at part of the fight." })]);
-      if (phases.length) tableHost.append(el("div", { class: "ph-chips", role: "group", "aria-label": "Phases" }, [
-        el("button", { class: "evc" + (win ? "" : " on"), text: "Whole fight", "aria-pressed": String(!win), onclick: () => setWin(null) }),
-        ...phases.map((ph) => {
-          const on = !!win && Math.abs(win[0] - ph.a) < 0.05 && Math.abs(win[1] - ph.b) < 0.05;
-          return el("button", { class: "evc" + (on ? " on" : "") + (ph.down ? " down" : ""), text: ph.label, title: ph.title, "aria-pressed": String(on),
-            onclick: () => setWin(on ? null : [ph.a, ph.b]) });
-        })]));
-      tableHost.append(bar);
-      if (by === "ability" && !noAb) tableHost.append(abilityTable(L, mode, open, (k) => { open = open === k ? null : k; sync(); }));
-      else tableHost.append(meterTable(L, mode, open, (p) => { open = open === p ? null : p; sync(); }));
+            onclick: () => { metric = k; open = src; draw(); } }))) : null,
+        noAb ? el("span", { class: "muted", text: "amounts only: this log has no replay" }) : null]);
+      const table = by === "ability" && !noAb ? abilityTable(L, mode, open, (k) => { open = open === k ? null : k; draw(); })
+        : meterTable(L, mode, open, (p) => { open = open === p ? null : p; draw(); });
+      return [el("div", { class: "panel rv-chart" }, [el("div", { class: "bd" }, [timeChart(log, mode, DM, win, setWin)]),
+        el("div", { class: "bd", style: "padding-top:4px" }, [bar, table])])];
     }
-    view.append(el("div", { class: "panel" }, [
-      el("div", { class: "bd tabs-bd" }, [tabs]), chartHost, tableHost,
-    ]));
-    sync();
-    phasesOf(log).then((ph) => { if (ph.length) { phases = ph; sync(); } });
-
-    // deaths
-    view.append(el("div", { class: "panel", style: "margin-top:18px" }, [
-      el("div", { class: "hd" }, [el("span", { text: "Deaths" }),
-        el("span", { class: "sub", text: "the last hits and heals before each one" })]),
-      el("div", { class: "bd" }, deaths.length ? deaths.map((d) => deathCard(log, d))
-        : [el("p", { class: "muted", text: "Nobody died." })]),
-    ]));
-
-    // boss casts
-    const casts = (log.meter.casts || []).slice().sort((a, b) => a.at - b.at);
-    view.append(el("div", { class: "panel", style: "margin-top:18px" }, [
-      el("div", { class: "hd" }, [el("span", { text: "Boss casts" }),
-        el("span", { class: "sub", text: `${casts.length} casts · big ones marked ◆` })]),
-      el("div", { class: "bd casts" }, casts.map((c) => {
-        const raw = (log.raw || []).find((x) => x[1] === c.skill && Math.abs(x[2] - c.at) < 1);
-        return el("div", { class: "crow" + (c.big ? " big" : "") }, [
-          el("span", { class: "t", text: clock(c.at) }),
-          el("span", { class: "mk", text: c.big ? "◆" : "·" }),
-          el("span", { class: "nm", text: c.name || `Skill ${c.skill}` }),
-          el("span", { class: "hp", title: "The boss's health when it began the cast", text: raw && raw[4] >= 0 ? `${(raw[4] / 10).toFixed(1)}% HP` : "" }),
-          el("span", { class: "s", text: c.secs ? `${c.secs.toFixed(1)}s cast` : "instant" }),
-        ]);
-      })),
-    ]));
-
-    const sg = staggerPanel(log);
-    if (sg) view.append(sg);
-
-    if (castsP) view.append(castsP);
-    if (log.replay) view.append(eventsPanel(log, id));
+    // the summary: the graph, the top of each table, deaths, boss casts and who was there
+    function summaryView() {
+      const L = win ? windowed(log, rp || null, win[0], win[1]) : log, span = b0() - a0() || 1;
+      const top = (mode, label, rate) => {
+        const rows = (L.tables[mode] || []).slice().sort((x, y) => y.amount - x.amount).filter((r) => r.amount > 0);
+        const most = rows.length ? rows[0].amount : 1, all = rows.reduce((t, r) => t + r.amount, 0);
+        return el("div", { class: "panel rv-top" }, [
+          el("div", { class: "hd" }, [el("button", { class: "rv-link", onclick: () => setView(mode), text: `${label} ›` }), el("span", { class: "sub", text: `${short(all / span)} ${rate}` })]),
+          el("div", { class: "bd" }, rows.length ? rows.slice(0, 8).map((r) => el("button", { class: "rv-tr" + (r.p === src ? " on" : ""), style: ccStyle(CLASSES[who(log, r.p).cls]) || null,
+            onclick: () => { src = r.p; setView(mode); } }, [whoEl(log, r.p), el("span", { class: "rv-bar" }, [el("i", { style: `width:${(100 * r.amount) / most}%` })]),
+            el("b", { class: "n", text: short(r.amount / span) })])) : [el("p", { class: "muted", text: "Nothing in this part." })])]);
+      };
+      const ds = deaths.filter((d) => d.at >= a0() && d.at <= b0());
+      const comp = new Map();
+      for (const pl of log.players) comp.set(pl.cls, (comp.get(pl.cls) || 0) + 1);
+      const casts = (log.meter.casts || []).filter((c) => c.big && c.at >= a0() && c.at <= b0()).sort((x, y) => x.at - y.at);
+      return [chartPanel("done"),
+        el("div", { class: "rv-tops" }, [top("done", "Damage done", "DPS"), top("healing", "Healing", "HPS"), top("taken", "Damage taken", "DTPS")]),
+        el("div", { class: "rv-tops" }, [
+          el("div", { class: "panel rv-top" }, [el("div", { class: "hd" }, [el("button", { class: "rv-link", onclick: () => setView("deaths"), text: "Deaths ›" }), el("span", { class: "sub", text: String(ds.length) })]),
+            el("div", { class: "bd" }, ds.length ? ds.map((d) => el("button", { class: "rv-tr", onclick: () => { src = d.p; setView("deaths"); } }, [
+              el("span", { class: "t muted", text: clock(d.at) }), whoEl(log, d.p), el("span", { class: "muted rv-why", text: d.what || "" })])) : [el("p", { class: "muted", text: "Nobody died." })])]),
+          el("div", { class: "panel rv-top" }, [el("div", { class: "hd" }, [el("button", { class: "rv-link", onclick: () => setView("mech"), text: "Big boss casts ›" }), el("span", { class: "sub", text: String(casts.length) })]),
+            el("div", { class: "bd" }, casts.length ? casts.slice(0, 10).map((c) => el("div", { class: "rv-tr" }, [el("span", { class: "t muted", text: clock(c.at) }),
+              el("span", { text: c.name || `Skill ${c.skill}` }), el("span", { class: "muted rv-why", text: c.secs ? `${c.secs.toFixed(1)}s` : "" })])) : [el("p", { class: "muted", text: "None marked." })])]),
+          el("div", { class: "panel rv-top" }, [el("div", { class: "hd" }, [el("span", { text: "Composition" }), el("span", { class: "sub", text: `${log.players.length} players` })]),
+            el("div", { class: "bd rv-comp" }, [...comp].sort((x, y) => y[1] - x[1]).map(([c, n]) => el("span", { class: "rv-cc", style: ccStyle(CLASSES[c]) || null }, [
+              classBadge(CLASSES[c], ABBR[c]), el("span", { text: CLASSES[c] || "Unknown" }), el("b", { text: `×${n}` })])))])])];
+    }
+    draw();
+    phasesOf(log).then((ph) => { if (ph.length) { phases = ph; filterBar.replaceChildren(...filters().filter(Boolean)); } });
 
     // resist + capture footnotes
     const st = log.meter.stagger || [];
@@ -764,7 +830,22 @@
     return el("div", { class: "tl-wrap" }, [svg]);
   }
 
-  function deathCard(log, d) {
+  // the health line over a death recap: every hit and heal (relative seconds, health after), to 0
+  function deathLine(lines) {
+    const W = 600, H = 56, a = Math.min(-1, ...lines.map((l) => l.at)), X = (t) => ((t - a) / -a) * W, Y = (v) => H - 4 - (Math.max(0, Math.min(1000, v)) / 1000) * (H - 8);
+    let d = `M0 ${Y(lines.length ? 1000 : 0)}`;
+    for (const l of lines) d += ` H${X(l.at).toFixed(1)} V${Y(l.health).toFixed(1)}`;
+    d += ` H${W} V${Y(0)}`;
+    const svg = svgEl("svg", { class: "dl", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": "Health before the death" });
+    svg.append(svgEl("path", { class: "dl-area", d: `${d} V${H} H0 Z` }), svgEl("path", { class: "dl-line", d, "vector-effect": "non-scaling-stroke" }));
+    for (const l of lines) {
+      const m = svgEl("path", { class: l.heal ? "dl-heal" : "dl-hit", d: `M${X(l.at).toFixed(1)} ${Y(l.health).toFixed(1)}h0`, "vector-effect": "non-scaling-stroke" });
+      m.append(Object.assign(svgEl("title"), { textContent: `${l.at.toFixed(1)}s ${l.what || "?"} ${l.heal ? "+" : "−"}${num(l.amount)}` }));
+      svg.append(m);
+    }
+    return el("div", { class: "dl-wrap" }, [svg, el("div", { class: "dl-ax" }, [el("span", { text: `${a.toFixed(0)}s` }), el("span", { text: "death" })])]);
+  }
+  function deathCard(log, d, id) {
     const card = el("div", { class: "death" });
     const head = el("button", { class: "death-hd", "aria-expanded": "false" }, [
       el("span", { class: "t", text: clock(d.at) }),
@@ -775,8 +856,18 @@
       el("span", { class: "spacer" }),
       el("span", { class: "more", text: "Recap ▾" }),
     ]);
-    const body = el("div", { class: "recap" });
-    for (const l of d.lines || []) {
+    const body = el("div", { class: "recap" }), L = d.lines || [];
+    if (L.length) {
+      const taken = L.filter((l) => !l.heal).reduce((x, l) => x + l.amount, 0), healed = L.filter((l) => l.heal).reduce((x, l) => x + l.amount, 0);
+      const lastHeal = L.filter((l) => l.heal).pop(), last = L.filter((l) => !l.heal).pop();
+      body.append(el("div", { class: "dl-facts" }, [
+        el("span", {}, ["Taken ", el("b", { text: short(taken) })]), el("span", {}, ["Healed ", el("b", { text: short(healed) })]),
+        el("span", { title: "Time from the last heal to the death" }, ["Last heal ", el("b", { text: lastHeal ? `${(-lastHeal.at).toFixed(1)} s before` : "none seen" })]),
+        last ? el("span", {}, ["Last hit ", el("b", { text: `${num(last.amount)}` }), ` from ${last.what || "?"}`]) : null,
+        id && log.replay ? el("a", { class: "btn sm", href: `#/log/${id}/replay/${Math.max(0, d.at - 8).toFixed(1)}?u=${d.p}`, title: "Watch the 8 s before, following them" }, ["▶ Watch"]) : null]),
+        deathLine(L));
+    }
+    for (const l of L) {
       const src = l.p != null ? who(log, l.p).name : l.who || "?";
       const hp = Math.max(0, Math.min(1000, l.health));
       body.append(el("div", { class: "rl" + (l.heal ? " heal" : "") }, [
@@ -845,6 +936,7 @@
     for (let i = 0; i < rp.marks.t.length; i++) grow(rp.marks.x[i], rp.marks.y[i]);
     const padM = 6; x0 -= padM; y0 -= padM; x1 += padM; y1 += padM;
     if (!isFinite(x0)) { x0 = 0; y0 = 0; x1 = 40; y1 = 40; }
+    const act = [x0, y0, x1, y1];  // where things happened: the view starts there
     if (where) {  // with the map under it, show enough of the room for its walls to read
       const least = 70, wx = Math.max(0, least - (x1 - x0)) / 2, wy = Math.max(0, least - (y1 - y0)) / 2;
       x0 -= wx; x1 += wx; y0 -= wy; y1 += wy;
@@ -858,23 +950,35 @@
     const speeds = el("div", { class: "speeds" }, [1, 2, 4, 8].map((s) =>
       el("button", { class: s === 2 ? "on" : "", "data-s": s, text: `${s}×` })));
     const scrub = el("canvas", { class: "rp-scrub", "aria-label": "Fight timeline: drag to seek" });
+    const feedSub = el("span", { class: "sub", text: "biggest hits, heals and casts around now" });
+    const followBtn = el("button", { class: "btn sm", "aria-pressed": "false", title: "Keep the selected one in the middle", text: "Follow" });
+    const fitBtn = el("button", { class: "btn sm", title: "Back to where the fight is (wheel out for the whole room)", text: "Fit" });
+    const atLink = el("a", { class: "btn sm", title: "The report's events around this moment", text: "Events here ›" });
+    const jumps = el("div", { class: "rp-jumps" }, [
+      ...(log.deaths || []).map((d) => ({ at: d.at, b: el("button", { class: "rp-jump dead", title: `${who(log, d.p).name} died: watch from 5 s before`,
+        "data-at": Math.max(0, d.at - 5), onclick: () => { const k = U.findIndex((u) => u.p === d.p); if (k >= 0 && k !== sel) select(k); seek(d.at - 5); } }, [`✕ ${clock(d.at)} ${who(log, d.p).name}`]) })),
+      ...(log.meter.casts || []).filter((c) => c.big).map((c) => ({ at: c.at, b: el("button", { class: "rp-jump", title: `${c.name}: watch from 2 s before`,
+        "data-at": Math.max(0, c.at - 2), onclick: () => seek(c.at - 2) }, [`◆ ${clock(c.at)} ${c.name || "Cast"}`]) }))].sort((a, b) => a.at - b.at).map((x) => x.b));
 
     view.append(el("div", { class: "panel rp" }, [
       el("div", { class: "bd" }, [
-        el("div", { class: "transport" }, [playBtn, clockEl, speeds]),
-        scrub,
+        el("div", { class: "transport" }, [playBtn, clockEl, speeds, el("span", { class: "spacer" }), followBtn, fitBtn, atLink]),
+        scrub, jumps,
         el("div", { class: "rp-grid" }, [el("div", { class: "rp-stage" }, [canvas]), side]),
         el("div", { class: "legend" }, [
           el("span", { class: "it" }, [el("span", { class: "sw", text: "●" }), "Your party (label = class)"]),
-          el("span", { class: "it" }, [el("span", { class: "sw lg-boss", text: "◆" }), "Boss, line = who it's after"]),
-          el("span", { class: "it" }, [el("span", { class: "sw lg-danger", text: "◯" }), "Marked area / cast (size estimated)"]),
+          el("span", { class: "it" }, [el("span", { class: "sw lg-boss", text: "◉" }), "Boss: health ring, cast ring, dotted line = who it's after"]),
+          el("span", { class: "it" }, [el("span", { class: "sw lg-deadly", text: "◯" }), "Marked area, with the seconds left (dashed: size not known yet)"]),
+          el("span", { class: "it" }, [el("span", { class: "sw lg-deadly", text: "➤" }), "Cast along where it faces"]),
+          el("span", { class: "it" }, [el("span", { class: "sw lg-deadly", text: "◌" }), "Hit landing (red) / heal (green)"]),
           el("span", { class: "it" }, [el("span", { class: "sw lg-deadly", text: "▨" }), "Ground hazard"]),
           el("span", { class: "it" }, [el("span", { class: "sw lg-deadly", text: "✕" }), "Dead"]),
+          el("span", { class: "it muted", text: "Click someone to follow them · wheel to zoom · drag to look around" }),
         ]),
       ]),
     ]));
     view.append(el("div", { class: "panel", style: "margin-top:18px" }, [
-      el("div", { class: "hd" }, [el("span", { text: "Combat feed" }), el("span", { class: "sub", text: "biggest hits, heals and casts around now" })]),
+      el("div", { class: "hd" }, [el("span", { text: "Combat feed" }), feedSub]),
       el("div", { class: "bd" }, [feed]),
     ]));
 
@@ -906,6 +1010,44 @@
       emblems[u.cls] = cv;
     }
     const H = rp.hits, A = rp.aims, M = rp.marks;
+    // the boss's portrait for its token on the map
+    const bossImg = new Image(); bossImg.decoding = "async";
+    { const npc = GAME.alias[log.boss.npc] || log.boss.npc; if (GAME.bosses.has(+npc)) { bossImg.src = `assets/game/boss/${+npc}.webp`; bossImg.onload = () => { if (!playing) frame(performance.now()); }; } }
+    // how big each marked area or cast around the boss is, going by whom it hit: the far edge of the hits, per ability
+    const sizes = new Map();
+    {
+      const far = new Map();
+      for (let i = 0; i < M.t.length; i++) {
+        if (M.kind[i] === 2) continue;
+        const end = M.t[i] + (M.secs[i] || 0), skill = (rp.whats[M.what[i]] || {}).skill;
+        let cx0 = M.x[i], cy0 = M.y[i];
+        if (M.kind[i] === 0 && M.at[i] !== NOBODY && U[M.at[i]]) { const q = place(U[M.at[i]], end); if (q) { cx0 = q[0]; cy0 = q[1]; } }
+        else if (M.kind[i] !== 0) { const q = place(U[M.who[i]], end); if (q) { cx0 = q[0]; cy0 = q[1]; } }
+        for (let j = Math.max(0, bs(H.t, end - .3) + 1); j < H.t.length && H.t[j] <= end + 1.2; j++) {
+          if (H.kind[j] !== 2 || H.who[j] !== M.who[i] || ((rp.whats[H.what[j]] || {}).skill !== skill && H.what[j] !== M.what[i])) continue;
+          const q = U[H.to[j]] && place(U[H.to[j]], H.t[j]); if (!q) continue;
+          const f = far.get(M.what[i]) || far.set(M.what[i], []).get(M.what[i]); f.push(Math.hypot(q[0] - cx0, q[1] - cy0));
+        }
+      }
+      for (const [w, ds] of far) if (ds.length >= 2) { ds.sort((x, y) => x - y); sizes.set(w, { m: Math.max(2.5, ds[Math.floor(ds.length * .9)] + .8), hits: ds.length }); }
+    }
+    const castNow = () => { const c = (log.meter.casts || []).find((c) => c.secs && t >= c.at && t < c.at + c.secs); return c ? { big: c.big, f: (t - c.at) / c.secs } : null; };
+    // a marked area: a soft disc filling up as it nears, then a flash as it goes off
+    function telegraph(g, x, y, r, part, late, known) {
+      if (late > 0) {
+        const f = late / .6;
+        g.globalAlpha = .55 * (1 - f); g.fillStyle = C.deadly; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+        g.globalAlpha = .9 * (1 - f); g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r * (1 + .35 * f), 0, Math.PI * 2); g.stroke();
+        g.globalAlpha = 1; return;
+      }
+      const gr = g.createRadialGradient(x, y, r * .2, x, y, r);
+      gr.addColorStop(0, "rgba(248,81,73,0.06)"); gr.addColorStop(1, "rgba(248,81,73,0.32)");
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = .28; g.fillStyle = C.deadly; g.beginPath(); g.arc(x, y, r * part, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = .95; g.strokeStyle = C.deadly; g.lineWidth = 2; if (!known) g.setLineDash([6, 4]);
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+      g.globalAlpha = 1;
+    }
     const whatName = (w) => (rp.whats[w] && rp.whats[w].name) || "?";
     // what each player did up to t — prefix sums per unit for done damage
     const doneBy = U.map(() => ({ t: [], c: [] }));
@@ -920,10 +1062,11 @@
     const rowsEl = party.map(({ u, k }) => {
       const hp = el("span", { class: "rp-hp" }, [el("span")]);
       const dn = el("span", { class: "n" });
-      const r = el("div", { class: "rp-row" }, [whoEl(log, u.p), dn, hp]);
+      const r = el("button", { class: "rp-row", title: "Select and follow", onclick: () => select(k) }, [whoEl(log, u.p), dn, hp]);
       return { r, hp: hp.firstChild, dn, k, u };
     });
-    side.append(el("div", { class: "rp-boss" }), el("h4", { text: "Party" }), ...rowsEl.map((x) => x.r));
+    const selBox = el("div", { class: "rp-unit", hidden: "" });
+    side.append(el("div", { class: "rp-boss" }), selBox, el("h4", { text: "Party" }), ...rowsEl.map((x) => x.r));
     const bossBox = side.firstChild;
 
     // -- drawing
@@ -937,13 +1080,27 @@
     themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
     let t = 0, playing = false, speed = 2, last = 0, raf = 0;
-    let Wc = 0, Hc = 0, scale = 1, ox = 0, oy = 0;
+    let Wc = 0, Hc = 0, scale = 1, ox = 0, oy = 0, base = 1;
+    let zoom = 1, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, sel = -1, follow = false;  // the camera, and who is selected
+    function home() {  // framed on where things happened, the room around it a wheel away
+      zoom = Math.max(1, Math.min(3, .95 * Math.min((x1 - x0) / (act[2] - act[0]), (y1 - y0) / (act[3] - act[1]))));
+      cx = (act[0] + act[2]) / 2; cy = (act[1] + act[3]) / 2; aim();
+    }
+    function aim() { scale = base * zoom; ox = Wc / 2 - (cx - x0) * scale; oy = Hc / 2 - (cy - y0) * scale; }
+    function select(k) {
+      sel = sel === k ? -1 : k; follow = sel >= 0;
+      if (follow && zoom < 1.8) zoom = 1.8;
+      followBtn.setAttribute("aria-pressed", String(follow)); followBtn.classList.toggle("on", follow);
+      for (const x of rowsEl) x.r.classList.toggle("on", x.k === sel);
+      lastFeedAt = -1;
+      if (!playing) frame(performance.now());
+    }
     function fit() {
       const r = canvas.getBoundingClientRect(), dpr = devicePixelRatio || 1;
       Wc = r.width; Hc = r.height; canvas.width = Wc * dpr; canvas.height = Hc * dpr;
       canvas.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
-      scale = Math.min(Wc / (x1 - x0), Hc / (y1 - y0));
-      ox = (Wc - (x1 - x0) * scale) / 2; oy = (Hc - (y1 - y0) * scale) / 2;
+      base = Math.min(Wc / (x1 - x0), Hc / (y1 - y0));
+      aim();
       const s = scrub.getBoundingClientRect();
       scrub.width = s.width * dpr; scrub.height = s.height * dpr;
       scrub.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -980,35 +1137,104 @@
         g.strokeStyle = C.deadly; g.lineWidth = 1.5; g.beginPath(); g.arc(sx(p[0]), sy(p[1]), r, 0, Math.PI * 2); g.stroke();
         label(g, u.name, sx(p[0]), sy(p[1]) + r + 12, C.deadly);
       }
-      // boss marks: from when cast until it goes off; ring fills as it nears
-      for (let i = 0; i < M.t.length; i++) {
-        const a = M.t[i], b = a + (M.secs[i] || 1.5);
-        if (t < a || t > b + 0.6) continue;
-        let x = M.x[i], y = M.y[i];
-        if (M.at[i] !== NOBODY && U[M.at[i]] && t <= b) { const p = place(U[M.at[i]], Math.min(t, b)); if (p) { x = p[0]; y = p[1]; } }
-        const r = (M.kind[i] === 1 ? 7 : 5) * scale, f = Math.min(1, (t - a) / Math.max(.1, b - a));
-        g.fillStyle = C.danger; g.globalAlpha = t > b ? .45 : .12 + .2 * f;
-        g.beginPath(); g.arc(sx(x), sy(y), r * (t > b ? 1 : f), 0, Math.PI * 2); g.fill();
-        g.globalAlpha = 1; g.strokeStyle = C.danger; g.lineWidth = 2; g.setLineDash([5, 4]);
-        g.beginPath(); g.arc(sx(x), sy(y), r, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
-        label(g, whatName(M.what[i]), sx(x), sy(y) - r - 6, C.danger);
+      // movement trails: the last 3 s (8 s for the selected one), fading out
+      for (const { u } of party) {
+        const k = U.indexOf(u), back = k === sel ? 8 : 3, P = u.path; if (!P.t.length || t < u.from) continue;
+        const cc = C.cls[u.cls] || C.accent, i0 = Math.max(0, bs(P.t, t - back)), i1 = bs(P.t, t);
+        let px = null, py = null;
+        g.lineWidth = k === sel ? 2.5 : 1.5; g.lineCap = "round"; g.strokeStyle = cc;
+        for (let i = i0; i <= i1 + 1 && i < P.t.length; i++) {
+          const tt = Math.min(t, P.t[i]), q = place(u, Math.max(t - back, tt)); if (!q) continue;
+          const x = sx(q[0]), y = sy(q[1]);
+          if (px != null) { g.globalAlpha = .08 + .45 * (1 - (t - tt) / back); g.beginPath(); g.moveTo(px, py); g.lineTo(x, y); g.stroke(); }
+          px = x; py = y;
+        }
+        g.globalAlpha = 1; g.lineCap = "butt";
       }
-      // boss aim line
+      // what the boss does, where: marked areas, casts aimed along its facing or around itself
       const bp = boss >= 0 ? place(U[boss], t) : null;
+      for (let i = Math.max(0, bs(M.t, t - 15)); i < M.t.length && M.t[i] <= t; i++) {
+        if (i < 0) continue;
+        const a = M.t[i], len = M.secs[i] > .05 ? M.secs[i] : 0, since = t - a, part = len ? Math.min(1, since / len) : 1, late = since - len;
+        const kind = M.kind[i], isBoss = U[M.who[i]] && U[M.who[i]].kind === 2;
+        if (kind === 2 ? !isBoss || since > .5 : late > .6) continue;
+        const what = whatName(M.what[i]), on = M.at[i] !== NOBODY && U[M.at[i]] ? U[M.at[i]] : null;
+        if (kind === 0) {  // a marked area: on the spot, or on whom it's put on until it goes off
+          let x = M.x[i], y = M.y[i];
+          if (on && late <= 0) { const q = place(on, t); if (q) { x = q[0]; y = q[1]; } }
+          const size = sizes.get(M.what[i]), r = (size ? size.m : 5) * scale;
+          telegraph(g, sx(x), sy(y), r, part, late, !!size);
+          if (late <= 0) {
+            g.fillStyle = "#fff"; g.font = `700 ${Math.max(11, Math.min(18, r / 3))}px system-ui, sans-serif`; g.textAlign = "center";
+            g.globalAlpha = .9; g.fillText((len - since).toFixed(1), sx(x), sy(y) + 5); g.globalAlpha = 1;
+          }
+          label(g, on ? `${what} → ${nameOf(on)}` : what, sx(x), sy(y) - r - 7, C.deadly, true);
+          continue;
+        }
+        let x = M.x[i], y = M.y[i];
+        { const q = place(U[M.who[i]], t); if (q) { x = q[0]; y = q[1]; } }
+        const al = kind === 2 ? 1 - since / .5 : late > 0 ? 1 - late / .6 : 1, stopped = kind === 3 && late > 0;
+        const col = stopped ? C.faint : isBoss ? C.deadly : C.danger, X = sx(x), Y = sy(y);
+        if (M.at[i] !== M.who[i]) {  // aimed: along where it faces, as far as whom it's aimed at
+          let reach = 9;
+          if (on) { const q = place(on, a); if (q) reach = Math.max(4, Math.hypot(q[0] - M.x[i], q[1] - M.y[i])); }
+          const yaw = M.yaw[i] * Math.PI / 180, dx = Math.cos(yaw), dy = Math.sin(yaw), from = isBoss ? 24 : 10, wide = Math.max(isBoss ? 14 : 8, 3 * scale);
+          const L = Math.max(from + 16, reach * scale);
+          const bar = (to, alpha) => {
+            const neck = Math.max(from, to - wide * 1.2), pt = (al2, sd) => [X + dx * al2 - dy * sd, Y + dy * al2 + dx * sd];
+            g.beginPath(); g.moveTo(...pt(from, -wide / 2)); g.lineTo(...pt(neck, -wide / 2)); g.lineTo(...pt(neck, -wide));
+            g.lineTo(...pt(to, 0)); g.lineTo(...pt(neck, wide)); g.lineTo(...pt(neck, wide / 2)); g.lineTo(...pt(from, wide / 2)); g.closePath();
+            g.globalAlpha = alpha * al; g.fill();
+          };
+          g.fillStyle = col; bar(L, .22); if (kind !== 2) bar(from + (L - from) * part, .55);
+          g.globalAlpha = .9 * al; g.strokeStyle = col; g.lineWidth = 1.5;
+        } else if (kind !== 2) {  // around itself: the reach its hits say, a ring filling as it nears
+          const size = sizes.get(M.what[i]), R = size ? size.m * scale : isBoss ? 34 : 14;
+          g.globalAlpha = (late > 0 ? .4 : .1) * al; g.fillStyle = col; g.beginPath(); g.arc(X, Y, R, 0, Math.PI * 2); g.fill();
+          g.globalAlpha = .45 * al; g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.arc(X, Y, R, 0, Math.PI * 2); g.stroke();
+          g.globalAlpha = al; g.beginPath(); g.arc(X, Y, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * part); g.stroke();
+        }
+        g.globalAlpha = 1;
+        if (isBoss) label(g, stopped ? `${what}, stopped` : what, X, Y - (isBoss ? 40 : 18), stopped ? C.faint : C.deadly, true);
+      }
+      // the boss's aim: a dotted line to whom it's after
       const ai = bs(A.t, t);
       if (bp && ai >= 0 && A.at[ai] !== NOBODY && U[A.at[ai]]) {
         const tp = place(U[A.at[ai]], t);
-        if (tp) { g.strokeStyle = C.ink; g.globalAlpha = .45; g.lineWidth = 1.5; g.setLineDash([2, 4]);
+        if (tp) { g.strokeStyle = C.deadly; g.globalAlpha = .5; g.lineWidth = 1.5; g.setLineDash([2, 4]);
           g.beginPath(); g.moveTo(sx(bp[0]), sy(bp[1])); g.lineTo(sx(tp[0]), sy(tp[1])); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
       }
+      // hits landing: a red ripple on whoever the other side hit in the last 0.4 s, green on a heal
+      for (let i = Math.max(0, bs(H.t, t - .4) + 1), hi = bs(H.t, t); i <= hi; i++) {
+        if (H.kind[i] === 0 || H.to[i] === NOBODY || !U[H.to[i]] || U[H.to[i]].kind > 1) continue;
+        const q = place(U[H.to[i]], t); if (!q) continue;
+        const f = (t - H.t[i]) / .4, big = H.kind[i] === 2 && H.amount[i] > 30000;
+        g.globalAlpha = (1 - f) * (H.kind[i] === 2 ? .8 : .55); g.strokeStyle = H.kind[i] === 2 ? C.deadly : C.up; g.lineWidth = big ? 3 : 2;
+        g.beginPath(); g.arc(sx(q[0]), sy(q[1]), 13 + f * (big ? 16 : 9), 0, Math.PI * 2); g.stroke();
+      }
+      g.globalAlpha = 1;
       // bodies are obstacles for labels
       for (const { u } of party) { const p = place(u, t); if (p) placed.push({ l: sx(p[0]) - 15, r: sx(p[0]) + 15, t: sy(p[1]) - 15, b: sy(p[1]) + 15 }); }
-      // boss body (label after it, to the right, reserved first)
+      // the boss: its portrait in a ring, health around it, and its cast filling a second ring
       if (bp) {
-        const x = sx(bp[0]), y = sy(bp[1]), s = 16;
-        g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s); g.lineTo(x - s, y); g.closePath();
-        g.fillStyle = C.ink; g.fill(); g.lineWidth = 2; g.strokeStyle = C.surface; g.stroke();
-        label(g, U[boss].name, x + s + 6, y + 4, C.ink, true, "left");
+        const x = sx(bp[0]), y = sy(bp[1]), R = 20, hpv = health(U[boss], t);
+        g.save(); g.shadowColor = "rgba(0,0,0,.6)"; g.shadowBlur = 10;
+        g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fillStyle = "#1a0f10"; g.fill(); g.restore();
+        if (bossImg.complete && bossImg.naturalWidth) {
+          g.save(); g.beginPath(); g.arc(x, y, R - 2, 0, Math.PI * 2); g.clip();
+          const iw = bossImg.naturalWidth, ih = bossImg.naturalHeight, k = (2 * R) / Math.min(iw, ih);
+          g.drawImage(bossImg, x - (iw * k) / 2, y - (ih * k) / 2 - (ih * k - 2 * R) * .25, iw * k, ih * k); g.restore();
+        } else {
+          g.fillStyle = C.ink; g.beginPath(); g.moveTo(x, y - 10); g.lineTo(x + 10, y); g.lineTo(x, y + 10); g.lineTo(x - 10, y); g.closePath(); g.fill();
+        }
+        g.lineWidth = 2.5; g.strokeStyle = C.deadly; g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.stroke();
+        if (hpv >= 0) {
+          g.lineWidth = 3.5; g.strokeStyle = "rgba(0,0,0,.45)"; g.beginPath(); g.arc(x, y, R + 5, 0, Math.PI * 2); g.stroke();
+          g.strokeStyle = C.hp; g.beginPath(); g.arc(x, y, R + 5, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * hpv) / 1000); g.stroke();
+        }
+        const cst = castNow();
+        if (cst) { g.lineWidth = 3; g.strokeStyle = cst.big ? C.deadly : C.danger; g.beginPath(); g.arc(x, y, R + 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cst.f); g.stroke(); }
+        label(g, `${U[boss].name} ${hpv >= 0 ? (hpv / 10).toFixed(1) + "%" : ""}`, x + R + 14, y + 4, C.ink, true, "left");
       }
       // players: the dead underneath the living
       const order = party.slice().sort((a, b) => (health(b.u, t) === 0) - (health(a.u, t) === 0));
@@ -1032,6 +1258,19 @@
         }
         const w = who(log, u.p);
         label(g, w.name, x, y + 26, dead ? C.deadly : C.ink, u.self);
+      }
+      if (sel >= 0) {  // the selected one: a ring, and lines to what it hit in the last second
+        const p = place(U[sel], t);
+        if (p) {
+          const x = sx(p[0]), y = sy(p[1]);
+          const lo = bs(H.t, t - 1) + 1, hi = bs(H.t, t);
+          g.lineWidth = 1.5; g.strokeStyle = C.accent; g.globalAlpha = .55;
+          for (let i = Math.max(0, lo); i <= hi; i++) if (H.who[i] === sel && H.to[i] !== NOBODY && U[H.to[i]]) {
+            const q = place(U[H.to[i]], t); if (q) { g.beginPath(); g.moveTo(x, y); g.lineTo(sx(q[0]), sy(q[1])); g.stroke(); }
+          }
+          g.globalAlpha = 1; g.strokeStyle = C.accent; g.lineWidth = 2.5; g.setLineDash([4, 3]);
+          g.beginPath(); g.arc(x, y, U[sel].kind === 2 ? 24 : 19, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+        }
       }
       flushLabels(g);
     }
@@ -1083,7 +1322,12 @@
           el("div", { class: "rp-hp boss" }, [el("span", { style: `width:${Math.max(0, v) / 10}%` })]));
         const ai = bs(A.t, t);
         if (ai >= 0 && A.at[ai] !== NOBODY && U[A.at[ai]]) bossBox.append(el("div", { class: "note", text: `After: ${nameOf(U[A.at[ai]])}` }));
+        const cast = (log.meter.casts || []).find((c) => c.secs && t >= c.at && t < c.at + c.secs);
+        if (cast) bossBox.append(el("div", { class: "rp-cast" + (cast.big ? " big" : "") }, [el("span", { class: "rp-cast-f", style: `width:${(100 * (t - cast.at)) / cast.secs}%` }),
+          el("span", { class: "rp-cast-n", text: cast.name || "Casting" }), el("span", { class: "rp-cast-s", text: `${(cast.at + cast.secs - t).toFixed(1)}s` })]));
       }
+      atLink.setAttribute("href", `#/log/${id}?view=events&from=${Math.max(0, t - 5).toFixed(1)}&to=${Math.min(secs, t + 5).toFixed(1)}`);
+      selCard();
             for (const x of rowsEl) {
         const v = health(x.u, t), d = doneAt(x.k, t);
         x.hp.style.width = `${Math.max(0, v) / 10}%`;
@@ -1098,9 +1342,12 @@
       const items = [];
       const lo = bs(H.t, t - 4) + 1, hi = bs(H.t, t);
       const window = [];
-      for (let i = Math.max(0, lo); i <= hi; i++) window.push(i);
+      for (let i = Math.max(0, lo); i <= hi; i++) if (sel < 0 || H.who[i] === sel || H.to[i] === sel) window.push(i);
+      feedSub.textContent = sel >= 0 ? `what ${nameOf(U[sel])} did and took around now` : "biggest hits, heals and casts around now";
       window.sort((a, b) => H.amount[b] - H.amount[a]);
       for (const i of window.slice(0, 7)) items.push({ at: H.t[i], kind: H.kind[i], text: `${nameOf(U[H.who[i]] || {})} → ${nameOf(U[H.to[i]] || {})}`, what: whatName(H.what[i]), amount: H.amount[i], crit: H.crit[i] });
+      if (sel >= 0 && rp.uses) for (let i = Math.max(0, bs(rp.uses.t, t - 4) + 1); i <= bs(rp.uses.t, t); i++) if (rp.uses.who[i] === sel)
+        items.push({ at: rp.uses.t[i], kind: 7, text: `${nameOf(U[sel])} casts`, what: whatName(rp.uses.what[i]) });
       for (const c of log.meter.casts || []) if (c.at <= t && c.at > t - 6) items.push({ at: c.at, kind: 9, text: `${log.boss.name} casts`, what: c.name, big: c.big });
       for (const d of deaths) if (d.at <= t && d.at > t - 8) items.push({ at: d.at, kind: 8, text: `${who(log, d.p).name} died`, what: d.what });
       items.sort((a, b) => b.at - a.at);
@@ -1108,14 +1355,41 @@
       if (!items.length) feed.append(el("p", { class: "muted", text: "Quiet." }));
       for (const it of items.slice(0, 10)) feed.append(el("div", { class: "fd k" + it.kind }, [
         el("span", { class: "t", text: clock(it.at) }),
-        el("span", { class: "ic", text: it.kind === 8 ? "✕" : it.kind === 9 ? (it.big ? "◆" : "·") : it.kind === 1 ? "+" : "−" }),
+        el("span", { class: "ic", text: it.kind === 8 ? "✕" : it.kind === 9 ? (it.big ? "◆" : "·") : it.kind === 7 ? "▸" : it.kind === 1 ? "+" : "−" }),
         el("span", { class: "tx", text: it.text }),
         el("span", { class: "wh", text: it.what }),
         el("span", { class: "n", text: it.amount ? `${num(it.amount)}${it.crit ? "!" : ""}` : "" }),
       ]));
     }
 
+    // the selected one, now: health, what they've done, their buffs and debuffs, what they cast lately
+    let selKey = "";
+    function selCard() {
+      if (sel < 0) { selBox.hidden = true; selKey = ""; return; }
+      const u = U[sel], hp = health(u, t), d = doneAt(sel, t);
+      const Au = rp.auras || { from: [] }, up = [];
+      for (let i = 0; i < Au.from.length; i++) if (Au.on[i] === sel && Au.from[i] <= t && Au.to[i] > t) up.push(i);
+      const casts = [];
+      if (rp.uses) for (let i = Math.max(0, bs(rp.uses.t, t - 8) + 1); i <= bs(rp.uses.t, t); i++) if (rp.uses.who[i] === sel) casts.push(i);
+      const key = `${sel}|${Math.round(hp / 10)}|${Math.floor(d / 1000)}|${up.join(",")}|${casts.join(",")}`;
+      if (key === selKey) return;  // only rebuilt when something shown changed
+      selKey = key;
+      selBox.hidden = false;
+      const name = u.kind === 0 || u.kind === 1 ? (u.p != null ? whoEl(log, u.p) : el("b", { text: "Player" })) : el("b", { text: u.name || "?" });
+      selBox.replaceChildren(
+        el("div", { class: "rp-unit-hd" }, [name, el("button", { class: "btn-x", title: "Stop following", text: "✕", onclick: () => select(sel) })]),
+        hp >= 0 ? el("div", { class: "rp-hp" + (u.kind === 2 ? " boss" : "") }, [el("span", { style: `width:${Math.max(0, hp) / 10}%` })]) : null,
+        el("div", { class: "rp-unit-n" }, [el("span", { text: hp === 0 ? "Dead" : hp >= 0 ? `${(hp / 10).toFixed(0)}% health` : "" }),
+          d ? el("span", { text: `${short(d)} done · ${short(d / Math.max(1, t))} DPS` }) : null]),
+        up.length ? el("div", { class: "rp-auras" }, up.slice(0, 12).map((i) => { const w = rp.whats[Au.what[i]] || {};
+          return el("span", { class: "rp-aura" + (Au.bad[i] ? " bad" : ""), title: `${w.name || "?"}: ${(Au.to[i] - t).toFixed(0)}s left` }, [skillPic(w.skill) || el("span", { class: "rp-aura-x", text: (w.name || "?")[0] }),
+            el("i", { text: `${Math.max(0, Au.to[i] - t).toFixed(0)}` })]); })) : null,
+        casts.length ? el("div", { class: "rp-casts" }, casts.slice(-6).reverse().map((i) => { const w = rp.whats[rp.uses.what[i]] || {};
+          return el("span", { class: "rp-c" }, [skillPic(w.skill), el("span", { text: w.name || "?" }), el("span", { class: "muted", text: `${(t - rp.uses.t[i]).toFixed(1)}s ago` })]); })) : null);
+    }
+
     function frame(now) {
+      if (follow && sel >= 0) { const p = place(U[sel], t); if (p) { cx = p[0]; cy = p[1]; aim(); } }
       if (playing) {
         t = Math.min(secs, t + ((now - last) / 1000) * speed);
         if (t >= secs) setPlaying(false);
@@ -1130,6 +1404,33 @@
     }
     function seek(nt) { t = Math.max(0, Math.min(secs, nt)); if (!playing) frame(performance.now()); }
     playBtn.addEventListener("click", () => setPlaying(!playing));
+    followBtn.addEventListener("click", () => { if (sel < 0) return; follow = !follow; followBtn.setAttribute("aria-pressed", String(follow)); followBtn.classList.toggle("on", follow); if (!playing) frame(performance.now()); });
+    fitBtn.addEventListener("click", () => { home(); follow = false; followBtn.classList.remove("on"); followBtn.setAttribute("aria-pressed", "false"); aim(); if (!playing) frame(performance.now()); });
+    const world = (ev) => { const r = canvas.getBoundingClientRect(); return [x0 + (ev.clientX - r.left - ox) / scale, y0 + (ev.clientY - r.top - oy) / scale]; };
+    canvas.addEventListener("wheel", (ev) => {
+      ev.preventDefault();
+      const [wx, wy] = world(ev), r = canvas.getBoundingClientRect();
+      zoom = Math.max(1, Math.min(8, zoom * (ev.deltaY < 0 ? 1.2 : 1 / 1.2)));
+      if (!follow) { scale = base * zoom; cx = wx - (ev.clientX - r.left - Wc / 2) / scale; cy = wy - (ev.clientY - r.top - Hc / 2) / scale; }
+      aim(); if (!playing) frame(performance.now());
+    }, { passive: false });
+    let pan = null;
+    canvas.addEventListener("pointerdown", (ev) => { pan = { x: ev.clientX, y: ev.clientY, cx, cy, moved: false }; canvas.setPointerCapture(ev.pointerId); });
+    canvas.addEventListener("pointermove", (ev) => {
+      if (!pan) return;
+      const dx = ev.clientX - pan.x, dy = ev.clientY - pan.y;
+      if (!pan.moved && Math.hypot(dx, dy) < 4) return;
+      pan.moved = true; follow = false; followBtn.classList.remove("on"); followBtn.setAttribute("aria-pressed", "false");
+      cx = pan.cx - dx / scale; cy = pan.cy - dy / scale; aim(); if (!playing) frame(performance.now());
+    });
+    canvas.addEventListener("pointerup", (ev) => {
+      const was = pan; pan = null;
+      if (!was || was.moved) return;
+      const r = canvas.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+      let best = -1, bd = 22;  // the nearest one under the click
+      U.forEach((u, k) => { if (u.kind > 2) return; const p = place(u, t); if (!p) return; const d = Math.hypot(sx(p[0]) - mx, sy(p[1]) - my); if (d < bd) { bd = d; best = k; } });
+      if (best >= 0) select(best); else if (sel >= 0) select(sel);
+    });
     for (const b of speeds.children) b.addEventListener("click", () => {
       speed = +b.dataset.s; for (const x of speeds.children) x.classList.toggle("on", x === b);
     });
@@ -1150,6 +1451,19 @@
       if (ev.code === "Space") { ev.preventDefault(); setPlaying(!playing); }
       else if (ev.code === "ArrowRight") seek(t + 5);
       else if (ev.code === "ArrowLeft") seek(t - 5);
+      else if (ev.key === "Escape" && sel >= 0) select(sel);
+      else if (/^[0-9]$/.test(ev.key) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) seek((secs * +ev.key) / 10);
+      else if (ev.key === "+" || ev.key === "=" || ev.key === "-") {
+        const bs2 = [...speeds.children], i = bs2.findIndex((x) => +x.dataset.s === speed), j = Math.max(0, Math.min(bs2.length - 1, i + (ev.key === "-" ? -1 : 1)));
+        bs2[j].click();
+      } else if (ev.key === "[" || ev.key === "]") {  // the previous / next death or big cast
+        const ts = [...jumps.children].map((b) => +b.dataset.at).filter(isFinite);
+        const nt = ev.key === "]" ? ts.find((x) => x > t + 0.5) : ts.filter((x) => x < t - 0.5).pop();
+        if (nt != null) seek(nt);
+      } else if (ev.key === "f" || ev.key === "F") {
+        const box = canvas.closest(".rp");
+        if (document.fullscreenElement) document.exitFullscreen(); else if (box && box.requestFullscreen) box.requestFullscreen().then(() => { fit(); frame(performance.now()); }, () => {});
+      }
     };
     addEventListener("keydown", onKey);
     const onResize = () => { fit(); frame(performance.now()); };
@@ -1158,9 +1472,11 @@
       playing = false; cancelAnimationFrame(raf); themeObs.disconnect();
       removeEventListener("keydown", onKey); removeEventListener("resize", onResize);
     };
-    fit(); frame(performance.now());
+    fit(); home(); frame(performance.now());
+    const want = new URLSearchParams((location.hash.split("?")[1] || "")).get("u");  // ?u=<player>: start following them
+    if (want != null && want !== "") { const k = U.findIndex((u) => u.p === +want); if (k >= 0) select(k); }
     if (at != null && isFinite(+at)) seek(+at);  // #/log/<id>/replay/<secs>, from a log's events
-    view.append(el("p", { class: "note", text: "Space plays and pauses, ← → skip 5 s. Area sizes aren't in the log; rings are an estimate." }));
+    view.append(el("p", { class: "note", text: "Space plays and pauses, ← → skip 5 s, 1–9 jump to 10–90%, [ ] the previous or next jump, + − speed, F full screen, Esc lets go of the selected one. Area sizes aren't in the log; rings are an estimate." }));
   }
 
   // -- every event, from the replay (as Warcraft Logs' Events view) --------------------------
@@ -1173,31 +1489,6 @@
 
   // -- casts, buffs and debuffs (WCL's Casts / Buffs / Debuffs), from the replay ----------------
   // Follows the part of the fight picked on the graph. Loads the replay when it scrolls into view.
-  function castsPanel(log, id) {
-    const body = el("div", { class: "bd" }, [el("p", { class: "muted", text: "Loading the replay…" })]);
-    let rp = null, win = null, tab = "casts", open = null;
-    const tabs = el("div", { class: "seg" }, [["casts", "Casts"], ["buffs", "Buffs"], ["debuffs", "Debuffs"]].map(([k, label]) =>
-      el("button", { class: "seg-b" + (k === tab ? " on" : ""), "data-k": k, text: label, onclick: () => { tab = k; open = null; draw(); } })));
-    const sub = el("span", { class: "sub", text: "the whole fight" });
-    const panel = el("div", { class: "panel", style: "margin-top:18px" }, [
-      el("div", { class: "hd" }, [el("span", { text: "Casts & buffs" }), sub, tabs]), body]);
-    function draw() {
-      if (!rp) return;
-      for (const b of tabs.children) b.classList.toggle("on", b.dataset.k === tab);
-      sub.textContent = win ? `${clock(win[0])} – ${clock(win[1])}` : "the whole fight";
-      const a = win ? win[0] : 0, b = win ? win[1] : log.secs;
-      body.replaceChildren(tab === "casts" ? castsView(log, rp, a, b, open, (k) => { open = open === k ? null : k; draw(); })
-        : auraView(log, rp, a, b, tab === "debuffs", open, (k) => { open = open === k ? null : k; draw(); }));
-    }
-    const go = () => loadReplay(id).then((r) => { rp = r; draw(); },
-      (e) => body.replaceChildren(el("p", { class: "muted", text: `Couldn't load the replay: ${e.message}` })));
-    if ("IntersectionObserver" in window) {
-      const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); go(); } }, { rootMargin: "300px" });
-      io.observe(panel);
-    } else go();
-    panel.setWin = (w) => { win = w; open = null; draw(); };
-    return panel;
-  }
   function unitOf(log, rp, k) {
     const u = rp.units[k];
     if (!u) return el("span", { class: "muted", text: "Someone" });
@@ -1299,26 +1590,6 @@
     return wrap;
   }
 
-  function eventsPanel(log, id) {
-    const body = el("div", { class: "bd" });
-    const load = el("button", { class: "btn", text: "Load every event" });
-    body.append(el("p", { class: "muted", style: "margin:0 0 10px" },
-      ["Every hit, heal, cast and buff the uploader's DisMeter saw, from the replay. "]), load);
-    load.addEventListener("click", async () => {
-      load.disabled = true; load.textContent = "Loading…";
-      try {
-        const rp = await loadReplay(id);
-        body.replaceChildren(eventsView(log, id, rp));
-      } catch (e) {
-        load.textContent = `Couldn't load the replay: ${e.message}`;
-      }
-    });
-    return el("div", { class: "panel", style: "margin-top:18px" }, [
-      el("div", { class: "hd" }, [el("span", { text: "Events" }), el("span", { class: "sub", text: "the whole fight, filterable" })]),
-      body,
-    ]);
-  }
-
   // WCL's filter expressions, for the event list: a small language read here (never eval'd).
   //   fields: type (done heal taken cast buff debuff), source, target, ability (text); amount, time, secs (numbers); crit
   //   compare with = != > >= < <= and ~ (contains, text); join with and, or, not and ( ); numbers take k and m: 200k
@@ -1368,7 +1639,7 @@
     return fn;
   }
 
-  function eventsView(log, id, rp) {
+  function eventsView(log, id, rp, opt = {}) {
     const U = rp.units;
     const unitName = (k) => {
       const u = U[k];
@@ -1394,7 +1665,8 @@
         ability: whatName(e.what).toLocaleLowerCase(), amount: e.amount || 0, time: e.t, secs: e.secs || 0, crit: !!e.crit };
     }
     const on = new Set(["done", "heal", "taken", "cast", "aura"]);
-    let whoF = -1, text = "", shown = EV_PAGE, expr = null;
+    let whoF = opt.src != null ? U.findIndex((u) => u.p === opt.src) : -1, text = "", shown = EV_PAGE, expr = null;
+    const ta = opt.a != null ? opt.a : -Infinity, tb = opt.b != null ? opt.b : Infinity;
     const chips = el("div", { class: "ev-chips" }, EV_TYPES.map((x) => {
       const b = el("button", { class: "evc on", "aria-pressed": "true", text: x.label });
       b.addEventListener("click", () => {
@@ -1407,7 +1679,7 @@
     const order = U.map((u, k) => k).filter((k) => ev.some((e) => e.src === k || e.dst === k))
       .sort((a, b) => (U[a].kind - U[b].kind) || unitName(a).localeCompare(unitName(b)));
     const sel = el("select", { "aria-label": "Who" }, [el("option", { value: "-1", text: "Everyone" }),
-      ...order.map((k) => el("option", { value: String(k), text: unitName(k) }))]);
+      ...order.map((k) => el("option", { value: String(k), text: unitName(k), selected: k === whoF ? "" : null }))]);
     sel.addEventListener("change", () => { whoF = +sel.value; shown = EV_PAGE; draw(); });
     const find = el("input", { type: "search", placeholder: "Ability", "aria-label": "Ability", autocomplete: "off" });
     let timer = 0;
@@ -1451,7 +1723,7 @@
       ]);
     }
     function draw() {
-      const hit = ev.filter((e) => on.has(e.type) && (whoF < 0 || e.src === whoF || e.dst === whoF)
+      const hit = ev.filter((e) => e.t >= ta && e.t <= tb && on.has(e.type) && (whoF < 0 || e.src === whoF || e.dst === whoF)
         && (!text || e.x.ability.includes(text)) && (!expr || expr(e)));
       count.textContent = `${num(hit.length)} of ${num(ev.length)} events`;
       const amt = (k) => hit.reduce((t, e) => t + (e.type === k ? e.amount : 0), 0);
