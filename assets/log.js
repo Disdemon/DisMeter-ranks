@@ -45,6 +45,24 @@
   }
 
   // who a player is, as shown. A hidden name keeps its class: the numbers stay public (WCL-style).
+  // Summons on our side (a Spiritmaster's spirits, pets whose owner wasn't known yet): the client writes them as
+  // monsters, as it can't always tie them to their owner. They're ours if they deal the party's damage or heals and never
+  // hit us, or by name. Not drawn on the replay (their owner doesn't steer them and they clutter it), nor listed as enemies.
+  function oursOf(rp) {
+    if (rp._ours) return rp._ours;
+    const U = rp.units, H = rp.hits, ours = new Set(), hostile = new Set(), helps = new Set();
+    for (let i = 0; i < H.t.length; i++) { if (H.kind[i] === 2) hostile.add(H.who[i]); else helps.add(H.who[i]); }
+    U.forEach((u, k) => {
+      if (u.kind === 0 && u.p == null && /'s pet$/.test(u.name || "")) ours.add(k);
+      else if (u.kind === 3 && !hostile.has(k) && (helps.has(k) || /spirit/i.test(u.name || ""))) ours.add(k);
+    });
+    return (rp._ours = ours);
+  }
+  // "Fire Spirit (Kryos)" when the party has just the one Spiritmaster to own it
+  function summonName(log, rp, k) {
+    const u = rp.units[k], sm = log.players.map((pl, p) => (pl.cls === 6 ? p : -1)).filter((p) => p >= 0);
+    return /'s pet$/.test(u.name || "") || sm.length !== 1 ? u.name || "Summon" : `${u.name || "Spirit"} (${who(log, sm[0]).name})`;
+  }
   function who(log, p) {
     const pl = log.players[p];
     if (!pl) return { name: "Unknown", hidden: true, cls: 0 };
@@ -1038,13 +1056,18 @@
         el("span", { class: "dl-up", title: w.name || "?" }, [skillPic(w.skill, false) || el("i", { text: (w.name || "?")[0] })]))]) : null]));
     // the lines: heals in a row folded into one ("Multiple heals (3)"), which opens; or as sentences
     const rows = el("div", { class: "rl-rows" }), text = el("div", { class: "rl-text", hidden: "" });
+    // the buffs on them at each line (from the replay), as WCL's recap shows them: did they have a guard up for that hit?
+    const me = rp && rp.auras ? rp.units.findIndex((u) => u.p === d.p && u.kind <= 1) : -1;
+    const buffsAt = (at) => { if (me < 0) return null; const A = rp.auras, out = [];
+      for (let i = 0; i < A.from.length; i++) if (A.on[i] === me && !A.bad[i] && A.from[i] <= at && A.to[i] > at) out.push(rp.whats[A.what[i]] || {});
+      return el("span", { class: "rl-bf" }, out.slice(0, 4).map((w) => el("span", { class: "dl-up", title: w.name || "?" }, [skillPic(w.skill, false) || el("i", { text: (w.name || "?")[0] })]))); };
     const line = (l, cls = "") => {
       const src = l.p != null ? who(log, l.p).name : l.who || "?", hp = Math.max(0, Math.min(1000, l.health));
       return el("div", { class: "rl" + (l.heal ? " heal" : "") + cls }, [
         el("span", { class: "t", text: `${l.at.toFixed(1)}s` }),
         el("span", { class: "nm" }, [skillPic(l.skill, false), `${l.what || "?"}`]),
-        el("span", { class: "src", text: l.heal ? `from ${src}` : src }),
-        el("span", { class: "amt", text: `${l.heal ? "+" : "−"}${num(l.amount)}${l.crit ? " crit" : ""}` }),
+        el("span", { class: "src" }, [el("span", { class: "src-n", text: l.heal ? `from ${src}` : src }), !l.heal && me >= 0 ? buffsAt(d.at + l.at) : null]),
+        el("span", { class: "amt", text: `${l.heal ? "+" : "−"}${num(l.amount)}${l.crit ? "*" : ""}` }),
         el("span", { class: "hpbar", title: `${(hp / 10).toFixed(1)}% health after` }, [el("span", { style: `width:${hp / 10}%` })]),
         el("span", { class: "hpn", text: `${(hp / 10).toFixed(0)}%` })]);
     };
@@ -1113,7 +1136,8 @@
       ground.onload = () => { if (!playing) frame(performance.now()); };
     }
     const U = rp.units;
-    const nameOf = (u) => u.kind === 0 || u.kind === 1 ? (u.p != null ? who(log, u.p).name : "Player") : u.name || "?";
+    const nameOf = (u) => { const k = U.indexOf(u); if (k >= 0 && oursOf(rp).has(k)) return summonName(log, rp, k);
+      return u.kind === 0 || u.kind === 1 ? (u.p != null ? who(log, u.p).name : "Player") : u.name || "?"; };
 
     view.append(el("div", { class: "crumbs" }, [
       el("a", { href: "#/bosses", text: "Bosses" }), document.createTextNode(" › "),
@@ -1127,7 +1151,7 @@
     // world bounds from every known place, padded
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const grow = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
-    for (const u of U) for (let i = 0; i < u.path.t.length; i++) grow(u.path.x[i], u.path.y[i]);
+    { const ours = oursOf(rp); U.forEach((u, k) => { if (!ours.has(k)) for (let i = 0; i < u.path.t.length; i++) grow(u.path.x[i], u.path.y[i]); }); }
     for (let i = 0; i < rp.marks.t.length; i++) grow(rp.marks.x[i], rp.marks.y[i]);
     const padM = 6; x0 -= padM; y0 -= padM; x1 += padM; y1 += padM;
     if (!isFinite(x0)) { x0 = 0; y0 = 0; x1 = 40; y1 = 40; }
@@ -1288,8 +1312,9 @@
       g.save(); g.translate(x, y); g.rotate(ang); g.beginPath(); g.moveTo(r + size, 0); g.lineTo(r, -size * .8); g.lineTo(r, size * .8); g.closePath();
       g.fillStyle = color; g.fill(); g.restore(); };
     const deaths = log.deaths || [];
-    const party = U.map((u, k) => ({ u, k })).filter((x) => x.u.kind === 0);
-    const others = U.map((u, k) => ({ u, k })).filter((x) => x.u.kind === 1 || x.u.kind === 3 || x.u.kind === 5);  // foes, adds, the boss's objects
+    const OURS = oursOf(rp);
+    const party = U.map((u, k) => ({ u, k })).filter((x) => x.u.kind === 0 && !OURS.has(x.k));
+    const others = U.map((u, k) => ({ u, k })).filter((x) => (x.u.kind === 1 || x.u.kind === 3 || x.u.kind === 5) && !OURS.has(x.k));  // foes, adds, the boss's objects
     // what a unit is casting now, from the marks: { name, f (0-1), left, stopped }
     function castOf(k, t) {
       let best = null;
@@ -1757,7 +1782,7 @@
       if (!was || was.moved) return;
       const r = canvas.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
       let best = -1, bd = 22;  // the nearest one under the click
-      U.forEach((u, k) => { if (u.kind > 2) return; const p = place(u, t); if (!p) return; const d = Math.hypot(sx(p[0]) - mx, sy(p[1]) - my); if (d < bd) { bd = d; best = k; } });
+      U.forEach((u, k) => { if (u.kind > 2 || OURS.has(k)) return; const p = place(u, t); if (!p) return; const d = Math.hypot(sx(p[0]) - mx, sy(p[1]) - my); if (d < bd) { bd = d; best = k; } });
       if (best >= 0) select(best); else if (sel >= 0) select(sel);
     });
     for (const b of speeds.children) b.addEventListener("click", () => {
@@ -1908,7 +1933,7 @@
     const M = rp.marks, U = rp.units, H = rp.hits, by = new Map();
     for (let i = 0; i < M.t.length; i++) {
       if ((M.kind[i] !== 1 && M.kind[i] !== 3) || !(M.secs[i] > .05) || M.t[i] < a || M.t[i] > b) continue;
-      const caster = U[M.who[i]]; if (!caster || caster.kind === 0) continue;
+      const caster = U[M.who[i]]; if (!caster || caster.kind === 0 || oursOf(rp).has(M.who[i])) continue;
       const name = (rp.whats[M.what[i]] || {}).name || "?", key = `${caster.name}|${name}`;
       const r = by.get(key) || by.set(key, { caster: caster.name, name, skill: (rp.whats[M.what[i]] || {}).skill, went: 0, stopped: [] }).get(key);
       if (M.kind[i] === 3) {
@@ -2115,6 +2140,7 @@
     const unitName = (k) => {
       const u = U[k];
       if (!u) return "";
+      if (oursOf(rp).has(k)) return summonName(log, rp, k);
       if (u.kind === 0 || u.kind === 1) return u.p != null ? who(log, u.p).name : "Player";
       return u.name || "?";
     };

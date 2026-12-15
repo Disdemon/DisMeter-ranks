@@ -2674,3 +2674,6 @@ button.rp-foe.dead { opacity: .5; }
 .dt-band { fill: color-mix(in oklab, var(--muted) 14%, transparent); }
 .au-f { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .au-f select { max-width: 220px; }
+.rl .src { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rl .src-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-bf { display: inline-flex; gap: 2px; flex: none; } .rl-bf .dl-up .spic { width: 16px; height: 16px; }
