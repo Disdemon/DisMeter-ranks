@@ -1279,3 +1279,23 @@ a.rec-who:hover { text-decoration: none; } a.rec-who:hover .nm { text-decoration
 .fh-k { display: inline-block; width: 14px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
 .fh-k.up { background: var(--up); } .fh-k.one { background: color-mix(in oklab, var(--up) 45%, transparent); } .fh-k.dead { width: 2px; height: 12px; background: var(--deadly); }
 @media (max-width: 700px) { .fh-row { grid-template-columns: minmax(0, 1fr) 64px 48px; } .fh-strip { grid-column: 1 / -1; grid-row: 2; } .fh-head .fh-axis { display: none; } .fh-body { padding: 6px 14px 12px; } }
+
+/* Black Market prices */
+.mk-list.priced .mk-row { grid-template-columns: 44px minmax(140px, 1.2fr) minmax(120px, 1fr) 128px 76px; }
+.mk-row.has-price { cursor: pointer; } .mk-row.has-price:hover { background: color-mix(in oklab, var(--panel-2) 55%, transparent); }
+.mk-row.has-price:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mk-price { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mk-price b { font-weight: 700; } .mk-price span { color: var(--faint); font-size: 11.5px; } .mk-price.none { color: var(--faint); }
+.mk-hist { padding: 8px 0 14px 56px; border-top: 1px solid color-mix(in oklab, var(--line) 55%, transparent); }
+.mk-chart { width: 100%; max-width: 680px; height: auto; display: block; }
+.mk-chart .g { stroke: var(--line); stroke-width: 1; } .mk-chart .ax { fill: var(--faint); font-size: 11px; }
+.mk-chart .rng { stroke: color-mix(in oklab, var(--accent) 35%, transparent); stroke-width: 6; stroke-linecap: round; }
+.mk-chart .avg { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.mk-chart .dot { fill: var(--accent); stroke: var(--panel); stroke-width: 2; } .mk-chart .hit { fill: transparent; }
+.mk-k { display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: 3px; border-radius: 2px; }
+.mk-k.avg { background: var(--accent); } .mk-k.rng { height: 8px; vertical-align: 0; background: color-mix(in oklab, var(--accent) 35%, transparent); }
+@media (max-width: 560px) {
+  .mk-list.priced .mk-row { grid-template-columns: 38px minmax(0, 1fr) 84px 56px; }
+  .mk-list.priced .mk-bar { grid-column: 2 / 5; }
+  .mk-hist { padding-left: 0; }
+}
