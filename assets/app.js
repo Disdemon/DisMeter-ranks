@@ -46,6 +46,8 @@
       else if (head === "classes") await viewClasses(view, p[1]);
       else if (head === "records") await viewRecords(view);
       else if (head === "builds") await viewBuilds(view, p[1], p[2]);
+      else if (head === "dungeons") await viewDungeons(view);
+      else if (head === "pvp") await viewPvp(view);
       else if (head === "boss") await viewBoss(view, p[1]);
       else if (head === "log" && p[2] === "replay") await DMLog.viewReplay(p[1], DM, p[3]);
       else if (head === "log") await DMLog.viewLog(p[1], DM);
@@ -488,6 +490,99 @@
           + "showed, gear included. Gear: each slot's most worn pieces and their median enchantment. Names are left out: this is a summary." }));
     }
     draw();
+  }
+
+  // -- dungeon runs: every dungeon and tier over 30 days, from the runs DisMeter players' games reported (no names) --
+  async function viewDungeons(view) {
+    view.append(el("h1", { text: "Dungeons" }),
+      el("p", { class: "lead", text: "How runs of each dungeon go: how many clear, how long a clear takes against the time limit, "
+        + "and how often people die. From the runs DisMeter players finished in the last 30 days; no names." }));
+    const d = await apiJSON("v1/dungeons.json").catch(() => null);
+    if (!d || !d.dungeons.length) { view.append(el("p", { class: "muted", text: "No runs reported yet, or this site isn't connected to a DisMeter server." })); return; }
+    const all = d.dungeons.reduce((n, x) => n + x.runs, 0), clears = d.dungeons.reduce((n, x) => n + x.clears, 0);
+    view.append(el("div", { class: "tiles" }, [tile("Runs", num(all)), tile("Clear rate", `${Math.round((100 * clears) / all)}%`),
+      tile("Dungeons", String(new Set(d.dungeons.map((x) => x.dungeon)).size)), tile("Days", String(d.days))]));
+    const top = Math.max(...d.dungeons.map((x) => x.limit || x.q75 || 0)) * 1.04 || 1, X = (v) => `${(v / top) * 100}%`;
+    view.append(el("section", { class: "panel" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Every dungeon" }), el("span", { class: "sub", text: "most run first" })]),
+      el("div", { class: "bd" }, [
+        el("div", { class: "dg-row dg-head" }, ["Dungeon", "Runs", "Cleared", "Clear time", "Median", "Fastest", "Deaths per run"]
+          .map((t, i) => el("span", { class: i && i !== 3 ? "n" : "", text: t }))),
+        ...d.dungeons.map((x) => {
+          const row = el("div", { class: "dg-row" }, [
+            el("span", { class: "dg-nm" }, [el("b", { text: x.name }), el("span", { text: [x.tier, x.category].filter(Boolean).join(" · ") })]),
+            el("span", { class: "n", text: num(x.runs) }),
+            el("span", { class: "n b", text: `${Math.round((100 * x.clears) / x.runs)}%` }),
+            el("span", { class: "st-plot dg-plot" }, x.clears ? [
+              el("i", { class: "st-wh", style: `left:${X(x.fastest)};width:calc(${X(x.q75)} - ${X(x.fastest)})` }),
+              el("i", { class: "st-box", style: `left:${X(x.q25)};width:calc(${X(x.q75)} - ${X(x.q25)})` }),
+              el("i", { class: "st-med", style: `left:${X(x.median)}` }),
+              x.limit ? el("i", { class: "dg-limit", style: `left:${X(x.limit)}` }) : null] : []),
+            el("span", { class: "n", text: x.median ? mmss(x.median) : "—" }),
+            el("span", { class: "n", text: x.fastest ? mmss(x.fastest) : "—" }),
+            el("span", { class: "n", text: x.deaths.toFixed(1) })]);
+          row.addEventListener("mousemove", (ev) => showTip(ev, `<div class="tt">${x.name}${x.tier ? ` · ${x.tier}` : ""}</div>`
+            + [["clear", "Cleared"], ["fail", "Failed"], ["timeout", "Ran out of time"], ["left", "Left"]].map(([k, l]) => `<div class="row">${l} <b>${num(x.ends[k])}</b></div>`).join("")
+            + (x.clears ? `<div class="row">Middle half of clears <b>${mmss(x.q25)}–${mmss(x.q75)}</b></div>` : "")
+            + (x.limit ? `<div class="row">Time limit <b>${mmss(x.limit)}</b></div>` : "")));
+          row.addEventListener("mouseleave", () => hideTip());
+          return row;
+        }),
+        el("div", { class: "legend" }, [
+          el("span", { class: "it" }, [el("span", { class: "st-k box" }), "Middle half of clears"]),
+          el("span", { class: "it" }, [el("span", { class: "st-k med" }), "Median"]),
+          el("span", { class: "it" }, [el("span", { class: "st-k wh" }), "Fastest to the slowest quarter"]),
+          el("span", { class: "it" }, [el("span", { class: "dg-k" }), "Time limit"])])])]));
+  }
+
+  // -- PvP by class: kills, deaths and damage per class, and each class against each (no names) ------------------
+  async function viewPvp(view) {
+    view.append(el("h1", { text: "PvP" }),
+      el("p", { class: "lead", text: "How each class does in PvP: kills against deaths, damage, Abyss Points, and how it fares against every other class. "
+        + "From the PvP sessions DisMeter players had in the last 30 days; no names." }));
+    const d = await apiJSON("v1/pvp.json").catch(() => null);
+    if (!d || !d.classes.length) { view.append(el("p", { class: "muted", text: "No PvP reported yet, or this site isn't connected to a DisMeter server." })); return; }
+    const hours = d.classes.reduce((n, c) => n + c.hours, 0), kills = d.classes.reduce((n, c) => n + c.kills, 0);
+    view.append(el("div", { class: "tiles" }, [tile("Sessions", num(d.classes.reduce((n, c) => n + c.sessions, 0))),
+      tile("Hours", num(hours)), tile("Kills", num(kills)), tile("Days", String(d.days))]));
+    const topKd = Math.max(...d.classes.map((c) => c.kd));
+    view.append(el("section", { class: "panel" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Classes" }), el("span", { class: "sub", text: "best kill to death ratio first" })]),
+      el("div", { class: "bd" }, [
+        el("div", { class: "pv-row pv-head" }, ["Class", "Sessions", "K/D", "", "Kills an hour", "Damage a minute", "AP an hour", "Best streak"]
+          .map((t, i) => el("span", { class: i > 0 && i !== 3 ? "n" : "", text: t, title: i === 5 ? "Median over sessions" : null }))),
+        ...d.classes.map((c) => el("div", { class: "pv-row" + (c.sessions < PARSE_FROM ? " few" : ""), style: ccStyle(c.cls) || null }, [
+          el("span", { class: "cp-cls" }, [classBadge(c.cls, INITIAL[c.cls]), el("span", { class: "nm", text: c.cls })]),
+          el("span", { class: "n" }, [num(c.sessions), gradeEl(c.sessions)]),
+          el("span", { class: "n b", text: c.kd.toFixed(2) }),
+          el("span", { class: "lb-track" }, [el("span", { class: "lb-fill", style: `width:${(c.kd / topKd) * 100}%` })]),
+          el("span", { class: "n", text: c.killsPerHour.toFixed(1) }),
+          el("span", { class: "n", text: num(c.dpm) }),
+          el("span", { class: "n", text: num(c.apPerHour) }),
+          el("span", { class: "n", text: String(c.longest) })]))])]));
+
+    // each class against each: of the fights between them, the row class's share of the kills (50%: even)
+    const names = d.classes.map((c) => c.cls).sort();
+    const cell = (a, b) => { const v = (d.versus[a] || {})[b]; return v && v.kills + v.deaths ? v : null; };
+    view.append(el("section", { class: "panel", style: "margin-top:18px" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Matchups" }), el("span", { class: "sub", text: "the row class's share of the kills between the two" })]),
+      el("div", { class: "bd pv-wrap" }, [
+        el("div", { class: "pv-grid", style: `grid-template-columns: 120px repeat(${names.length}, minmax(44px, 1fr))` }, [
+          el("span", { class: "pv-corner", text: "vs" }),
+          ...names.map((b) => el("span", { class: "pv-colh", title: b }, [classBadge(b, INITIAL[b])])),
+          ...names.flatMap((a) => [el("span", { class: "pv-rowh", style: ccStyle(a) || null }, [classBadge(a, INITIAL[a]), el("span", { text: a })]),
+            ...names.map((b) => {
+              const v = cell(a, b);
+              if (!v) return el("span", { class: "pv-c none", text: "—" });
+              const share = v.kills / (v.kills + v.deaths), t = Math.round(share * 100);
+              return el("span", { class: "pv-c", style: `--t:${(share - 0.5) * 2}`, text: `${t}%`,
+                title: `${a} against ${b}: ${v.kills} kills, ${v.deaths} deaths` });
+            })])]),
+        el("div", { class: "legend" }, [el("span", { class: "it" }, [el("span", { class: "pv-k lo" }), "Loses more often"]),
+          el("span", { class: "it" }, [el("span", { class: "pv-k mid" }), "Even"]),
+          el("span", { class: "it" }, [el("span", { class: "pv-k hi" }), "Wins more often"])]),
+        el("p", { class: "note", text: "Kills and deaths each player's game counted against foes of that class, over all sessions: small-group "
+          + "and ranked fights alike. Few fights make a number rough; hover a cell for the counts." })])]));
   }
 
   // The boss's resistance to strong and perfect hits, as NotMeter estimates it from one player's fight, but pooled
