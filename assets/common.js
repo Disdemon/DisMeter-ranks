@@ -229,7 +229,7 @@ function classBadge(name, letters, extra = "") {
 // a boss's arena behind a header or a card (the class "art" and --art: style.css draws it under a fade)
 function withArt(node, npc, map) {
   const m = mapOf(map, npc);
-  if (m) { node.classList.add("art"); node.style.setProperty("--art", `url("${m.src}")`); }
+  if (m) { node.classList.add("art"); node.style.setProperty("--art", `url("${new URL(m.src, location.href).href}")`); }
   return node;
 }
 
