@@ -43,6 +43,7 @@
       if (head === "home") await viewHome(view);
       else if (head === "bosses") await viewBosses(view);
       else if (head === "rankings") await viewRankings(view, p[1]);
+      else if (head === "classes") await viewClasses(view, p[1]);
       else if (head === "boss") await viewBoss(view, p[1]);
       else if (head === "log" && p[2] === "replay") await DMLog.viewReplay(p[1], DM, p[3]);
       else if (head === "log") await DMLog.viewLog(p[1], DM);
@@ -294,6 +295,134 @@
     ]), b.npc);
   }
 
+
+  // -- class performance (NotMeter's front page): every class on one boss, or across them all ------------
+  // One boss: the class's ranked kills' DPS at the top 10%, top 25%, median and best. Every boss: each
+  // class's median as a share of the best class's median on that boss, averaged (100 = led every boss).
+  async function viewClasses(view, npcArg) {
+    view.append(el("h1", { text: "Class performance" }),
+      el("p", { class: "lead", text: "How each class does on a boss: the DPS its ranked kills reach at the top 10%, the top 25%, the median and the best. "
+        + "Pick a boss, a combat-power bracket and a period." }));
+    const ranked = (await bossIndex()).filter((b) => b.ranked);
+    if (!ranked.length) { view.append(el("p", { class: "muted", text: "No ranked bosses yet." })); return; }
+    const docs = await Promise.all(ranked.map((b) => loadRanks(b.npc)));
+    const nameOf = (b, d) => b.name || (d && d.name) || `Boss ${b.npc}`;
+    const f = { boss: npcArg && ranked.some((b) => String(b.npc) === npcArg) ? npcArg : "", period: "all", cp: "" };
+    const k = (v) => v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : num(v);
+    const cpSel = el("select", { onchange: (e) => { f.cp = e.target.value; draw(); } });
+    const bossSel = el("select", { onchange: (e) => { f.boss = e.target.value; f.cp = ""; history.replaceState(null, "", `#/classes${f.boss ? "/" + f.boss : ""}`); draw(); } },
+      [el("option", { value: "", text: "Every ranked boss" }), ...ranked.map((b, i) => el("option", { value: String(b.npc), text: nameOf(b, docs[i]) }))]);
+    bossSel.value = f.boss;
+    const perSel = el("select", { onchange: (e) => { f.period = e.target.value; draw(); } },
+      [el("option", { value: "all", text: "All-time" }), el("option", { value: "week", text: "Last 7 days" })]);
+    const bar = el("div", { class: "filters" }, [
+      el("label", { class: "fl" }, [el("span", { text: "Boss" }), bossSel]),
+      el("label", { class: "fl" }, [el("span", { text: "Period" }), perSel]),
+      el("label", { class: "fl", id: "cp-fl" }, [el("span", { text: "Combat power" }), cpSel]),
+    ]);
+    const head = el("div"), body = el("div", { class: "bd" }), sub = el("span", { class: "sub" });
+    view.append(el("section", { class: "panel" }, [el("div", { class: "hd" }, [el("span", { text: "Classes" }), sub]), bar, head, body]));
+    view.append(el("p", { class: "note", text: `A class with fewer than ${PARSE_FROM} ranked kills here is greyed: too few to say much. `
+      + "Each character counts once per boss (their best run), as on the leaderboards." }));
+
+    function draw() {
+      const one = f.boss ? ranked.findIndex((b) => String(b.npc) === f.boss) : -1;
+      cpSel.closest(".fl").hidden = one < 0;
+      if (one >= 0) {
+        const doc = docs[one] || { groups: [] };
+        const brackets = [...new Map((doc.groups || []).filter((g) => g.cp).map((g) => [g.cp.join("-"), g.cp])).values()].sort((a, b) => a[0] - b[0]);
+        cpSel.replaceChildren(el("option", { value: "", text: "Any" }), ...brackets.map((b) => el("option", { value: b.join("-"), text: `${num(b[0])}–${num(b[1])}` })));
+        cpSel.value = f.cp;
+        const gs = (doc.groups || []).filter((g) => g.period === f.period && (f.cp ? g.cp && g.cp.join("-") === f.cp : g.cp === null) && g.n > 0 && g.p)
+          .sort((a, c) => (c.n >= PARSE_FROM) - (a.n >= PARSE_FROM) || c.p[50] - a.p[50]);
+        sub.textContent = `${nameOf(ranked[one], doc)} · ${gs.reduce((n, g) => n + g.n, 0)} ranked kills`;
+        if (!gs.length) { head.replaceChildren(); body.replaceChildren(el("p", { class: "muted", text: "No ranked kills here." })); return; }
+        const top = Math.max(...gs.map((g) => g.p[100])) * 1.02, X = (v) => `${(v / top) * 100}%`;
+        head.replaceChildren(el("div", { class: "cp-row cp-head" }, ["#", "Class", "Kills", "Top 10%", "Top 25%", "Median", "Best", "Spread"]
+          .map((t, i) => el("span", { class: i > 1 && i < 7 ? "n" : "", text: t }))));
+        body.replaceChildren(...gs.map((g, i) => {
+          const p = g.p, few = g.n < PARSE_FROM, c = CLS[g.cls] || g.cls;
+          const row = el("div", { class: "cp-row" + (few ? " few" : ""), style: ccStyle(c) || null }, [
+            el("span", { class: "cp-rank", text: few ? "–" : String(i + 1) }),
+            el("span", { class: "cp-cls" }, [classBadge(c, INITIAL[g.cls]), el("span", { class: "nm", text: c })]),
+            el("span", { class: "n", text: num(g.n) }),
+            el("span", { class: "n", text: k(p[90]) }), el("span", { class: "n", text: k(p[75]) }),
+            el("span", { class: "n b", text: k(p[50]) }), el("span", { class: "n", text: k(p[100]) }),
+            el("span", { class: "st-plot cp-plot" }, [
+              el("i", { class: "st-wh", style: `left:${X(p[10])};width:calc(${X(p[100])} - ${X(p[10])})` }),
+              el("i", { class: "st-box", style: `left:${X(p[25])};width:calc(${X(p[75])} - ${X(p[25])})` }),
+              el("i", { class: "st-med", style: `left:${X(p[50])}` })]),
+          ]);
+          row.addEventListener("mousemove", (ev) => showTip(ev, `<div class="tt">${c} · ${num(g.n)} kills</div>`
+            + [[100, "Best"], [90, "Top 10%"], [75, "Top 25%"], [50, "Median"], [25, "Bottom 25%"], [10, "Bottom 10%"]]
+              .map(([q, l]) => `<div class="row">${l} <b>${num(p[q])}</b> DPS</div>`).join("")));
+          row.addEventListener("mouseleave", () => hideTip());
+          return row;
+        }), el("div", { class: "legend" }, [
+          el("span", { class: "it" }, [el("span", { class: "st-k box" }), "Middle half of ranked kills"]),
+          el("span", { class: "it" }, [el("span", { class: "st-k med" }), "Median"]),
+          el("span", { class: "it" }, [el("span", { class: "st-k wh" }), "Bottom 10% to best"])]));
+        return;
+      }
+      // every boss: each class's median against the best class's median on the boss
+      const score = new Map();
+      ranked.forEach((b, i) => {
+        const gs = ((docs[i] || {}).groups || []).filter((g) => g.period === f.period && g.cp === null && g.n >= PARSE_FROM && g.p);
+        if (!gs.length) return;
+        const lead = Math.max(...gs.map((g) => g.p[50]));
+        for (const g of gs) {
+          const s = score.get(g.cls) || { sum: 0, bosses: 0, kills: 0, wins: 0 };
+          s.sum += (100 * g.p[50]) / lead; s.bosses++; s.kills += g.n; if (g.p[50] === lead) s.wins++;
+          score.set(g.cls, s);
+        }
+      });
+      const rows = [...score.entries()].map(([cls, s]) => ({ cls, ...s, idx: s.sum / s.bosses })).sort((a, c) => c.idx - a.idx);
+      sub.textContent = `${ranked.length} ranked bosses`;
+      head.replaceChildren(el("div", { class: "cp-row cp-all cp-head" }, ["#", "Class", "Bosses", "Kills", "Led", "Index", ""]
+        .map((t, i) => el("span", { class: i > 1 && i < 6 ? "n" : "", text: t }))));
+      body.replaceChildren(...(rows.length ? rows.map((r, i) => {
+        const c = CLS[r.cls] || r.cls;
+        return el("div", { class: "cp-row cp-all", style: ccStyle(c) || null }, [
+          el("span", { class: "cp-rank", text: String(i + 1) }),
+          el("span", { class: "cp-cls" }, [classBadge(c, INITIAL[r.cls]), el("span", { class: "nm", text: c })]),
+          el("span", { class: "n", text: String(r.bosses) }), el("span", { class: "n", text: num(r.kills) }),
+          el("span", { class: "n", text: String(r.wins) }), el("span", { class: "n b", text: r.idx.toFixed(1) }),
+          el("span", { class: "lb-track cp-bar" }, [el("span", { class: "lb-fill", style: `width:${r.idx}%` })]),
+        ]);
+      }) : [el("p", { class: "muted", text: "Not enough ranked kills yet." })]),
+      el("p", { class: "note", text: "Index: on each boss, the class's median DPS as a share of the best class's median there, averaged over the bosses it has "
+        + `${PARSE_FROM}+ ranked kills on. 100 would mean it led every boss. "Led" counts the bosses where it had the best median. Pick a boss for its numbers.` }));
+    }
+    draw();
+  }
+
+  // every public pull of the boss, summed (the server's /v1/logs/boss/<npc>.json "stats"): how often groups
+  // kill it, how close the wipes got, how long kills take, and which classes are in the kills
+  async function pullStats(npc) {
+    const doc = await apiJSON(`v1/logs/boss/${npc}.json`).catch(() => null);
+    const st = doc && doc.stats;
+    if (!st || !st.pulls) return null;
+    const share = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : "—");
+    const cls = Object.entries(st.classes || {}).sort((a, b) => b[1] - a[1]);
+    const most = cls.length ? cls[0][1] : 1;
+    return el("section", { class: "panel ps", style: "margin-bottom:18px" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Pulls" }), el("span", { class: "sub", text: "every public log of this boss" })]),
+      el("div", { class: "bd ps-grid" }, [
+        el("div", { class: "ps-tiles" }, [
+          tile("Pulls", num(st.pulls)), tile("Kill rate", share(st.kills, st.pulls)),
+          tile("Closest wipe", st.closest != null ? `${st.closest}% left` : "—"),
+          tile("Median kill", st.median ? mmss(st.median) : "—"),
+          tile("First kill", st.first ? new Date(st.first * 1000).toLocaleDateString() : "—"),
+        ]),
+        cls.length ? el("div", { class: "ps-cls" }, [el("h4", { text: "In the kills" }), ...cls.map(([c, n]) =>
+          el("div", { class: "ps-row", style: ccStyle(CLS[c] || c) || null }, [
+            el("span", { class: "cp-cls" }, [classBadge(CLS[c] || c, INITIAL[c]), el("span", { class: "nm", text: CLS[c] || c })]),
+            el("span", { class: "lb-track" }, [el("span", { class: "lb-fill", style: `width:${(n / most) * 100}%` })]),
+            el("span", { class: "n", text: `${(n / Math.max(1, st.kills)).toFixed(1)} per kill` })]))]) : null,
+      ]),
+    ]);
+  }
+
   // -- rankings landing ----------------------------------------------------------------
   async function viewRankings(view, part) {
     view.append(
@@ -428,6 +557,8 @@
     ]));
 
     const logsP = DMLog.logsPanel(`v1/logs/boss/${npc}.json`, "Logs");
+    const pulls = await pullStats(npc);
+    if (pulls) view.append(pulls);
     if (!doc) {
       view.append(el("div", { class: "panel" }, [el("div", { class: "bd" },
         [el("p", { class: "muted", text: "No ranked parses for this boss yet." })])]));

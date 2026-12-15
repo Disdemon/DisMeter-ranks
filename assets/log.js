@@ -106,6 +106,7 @@
     let open = null;  // player index (or, by ability, the skill) whose detail is open
     let by = "player";  // by player, or by the ability that dealt it
     let win = null, rp = null;  // a part of the fight picked on the graph; the replay, fetched for it
+    let metric = "dps";  // damage done as dealt, or rDPS: with what their buffs added to others and without what others' added
     const castsP = log.replay ? castsPanel(log, id) : null;
     const tabs = el("div", { class: "tabs" }, MODES.map((m) => el("button", {
       class: "tab" + (m.id === mode ? " on" : ""), "data-m": m.id, text: m.label,
@@ -124,11 +125,17 @@
       for (const t of tabs.children) t.classList.toggle("on", t.dataset.m === mode);
       chartHost.innerHTML = ""; tableHost.innerHTML = "";
       chartHost.append(timeChart(log, mode, DM, win, setWin));
-      const L = win ? windowed(log, rp || null, win[0], win[1]) : log, noAb = !!win && !L.full;
+      const rOk = mode === "done" && log.meter.rated && !win && by === "player";
+      let L = win ? windowed(log, rp || null, win[0], win[1]) : log;
+      const noAb = !!win && !L.full;
+      if (rOk && metric === "rdps") L = { ...log, rdps: true, tables: { ...log.tables, done: log.tables.done.map((r) => ({ ...r, dealt: r.amount, amount: r.rated || 0 })) } };
       const bar = el("div", { class: "win-bar" }, [
         el("div", { class: "seg by-seg" }, [["player", "By player"], ["ability", "By ability"]].map(([k, label]) =>
           el("button", { class: "seg-b" + (by === k || (k === "player" && noAb) ? " on" : ""), text: label, disabled: k === "ability" && noAb ? "" : null,
             title: k === "ability" && noAb ? "Needs the replay, which this log doesn't have" : "", onclick: () => { by = k; open = null; sync(); } }))),
+        rOk ? el("div", { class: "seg by-seg", title: "rDPS: their damage plus what their buffs added to others' hits, less what others' buffs added to theirs" },
+          [["dps", "DPS"], ["rdps", "rDPS"]].map(([k, label]) => el("button", { class: "seg-b" + (metric === k ? " on" : ""), text: label,
+            onclick: () => { metric = k; open = null; sync(); } }))) : null,
         win ? el("span", { class: "win-on" }, [el("span", { class: "win-sw" }), "Showing ", el("b", { text: `${clock(win[0])} – ${clock(win[1])}` }),
           ` (${(win[1] - win[0]).toFixed(1)} s)`, L.full ? null : el("span", { class: "muted", text: " · amounts only: this log has no replay" }),
           el("button", { class: "btn-x", text: "✕ Whole fight", onclick: () => setWin(null) })])
@@ -155,12 +162,16 @@
     view.append(el("div", { class: "panel", style: "margin-top:18px" }, [
       el("div", { class: "hd" }, [el("span", { text: "Boss casts" }),
         el("span", { class: "sub", text: `${casts.length} casts · big ones marked ◆` })]),
-      el("div", { class: "bd casts" }, casts.map((c) => el("div", { class: "crow" + (c.big ? " big" : "") }, [
-        el("span", { class: "t", text: clock(c.at) }),
-        el("span", { class: "mk", text: c.big ? "◆" : "·" }),
-        el("span", { class: "nm", text: c.name || `Skill ${c.skill}` }),
-        el("span", { class: "s", text: c.secs ? `${c.secs.toFixed(1)}s cast` : "instant" }),
-      ]))),
+      el("div", { class: "bd casts" }, casts.map((c) => {
+        const raw = (log.raw || []).find((x) => x[1] === c.skill && Math.abs(x[2] - c.at) < 1);
+        return el("div", { class: "crow" + (c.big ? " big" : "") }, [
+          el("span", { class: "t", text: clock(c.at) }),
+          el("span", { class: "mk", text: c.big ? "◆" : "·" }),
+          el("span", { class: "nm", text: c.name || `Skill ${c.skill}` }),
+          el("span", { class: "hp", title: "The boss's health when it began the cast", text: raw && raw[4] >= 0 ? `${(raw[4] / 10).toFixed(1)}% HP` : "" }),
+          el("span", { class: "s", text: c.secs ? `${c.secs.toFixed(1)}s cast` : "instant" }),
+        ]);
+      })),
     ]));
 
     const sg = staggerPanel(log);
@@ -176,6 +187,8 @@
       if (log.resist && log.resist.hits) bits.push(`Boss resist sample: ${log.resist.strong} strong / `
         + `${log.resist.perfect} perfect of ${log.resist.hits} hits`);
       if (log.meter.caught != null) bits.push(`Capture caught ${(log.meter.caught * 100).toFixed(0)}% of the fight`);
+      if (log.meter.lost) bits.push(`The capture dropped messages ${log.meter.lost} time${log.meter.lost === 1 ? "" : "s"}: numbers may run a little low`);
+      if (log.uploaded) bits.push(`Uploaded ${new Date(log.uploaded * 1000).toLocaleString()}`);
       view.append(el("p", { class: "note", text: bits.join(" · ") }));
     }
   }
@@ -454,17 +467,18 @@
     const max = rows.length ? rows[0].amount : 1;
     const rate = MODES.find((x) => x.id === mode).rate;
     const secs = log.secs || 1;
-    const pz = mode === "done" && Object.values(log.parses || {}).some((x) => x.all != null);
+    const pz = mode === "done" && !log.rdps && Object.values(log.parses || {}).some((x) => x.all != null);
     const wrap = el("div", { class: "mt" + (pz ? " pz-on" : "") }, [el("div", { class: "mt-row mt-head" }, [
       el("span", { class: "r" }), pz ? el("span", { class: "pz", text: "Parse", title: "Better than this % of ranked kills by the class" }) : null,
       el("span", { text: "Player" }), el("span", { class: "n", text: "Amount" }),
-      el("span"), el("span", { class: "n", text: rate }), el("span", { class: "n", text: "Share" }),
-      el("span", { class: "n", text: mode === "done" ? "Active" : mode === "healing" ? "Overheal" : "Hits" }),
+      el("span"), el("span", { class: "n", text: log.rdps ? "rDPS" : rate }), el("span", { class: "n", text: "Share" }),
+      el("span", { class: "n", text: mode === "done" ? "Active" : mode === "healing" ? "Overheal" : "Avoided",
+        title: mode === "taken" ? "Hits parried, blocked, endured, resisted or dodged" : mode === "done" ? "Share of the fight they were doing something" : "" }),
     ])]);
     if (!rows.length) wrap.append(el("p", { class: "muted", text: "Nothing in this table." }));
     rows.forEach((r, i) => {
       const last = mode === "done" ? pct(r.active, secs) : mode === "healing"
-        ? pct(r.overheal, r.amount + r.overheal) : num(r.hits);
+        ? pct(r.overheal, r.amount + r.overheal) : pct(guarded(r), r.hits + guarded(r));
       const row = el("button", { class: "mt-row" + (open === r.p ? " open" : ""), "aria-expanded": String(open === r.p), style: ccStyle(CLASSES[who(log, r.p).cls]) || null,
         onclick: () => toggle(r.p) }, [
         el("span", { class: "r", text: String(i + 1) }),
@@ -480,17 +494,25 @@
       if (open === r.p) wrap.append(playerDetail(log, mode, r));
     });
     if (pz) wrap.append(el("p", { class: "note", text: "Parse: better than this % of the ranked kills of this boss by the same "
-      + "class, all time (the stone is the client's rank band: top 1, 5, 25, 50, 75%). Only kills are compared." }));
+      + "class, all time, coloured by Warcraft Logs' tiers. Only kills are compared." }));
+    if (log.rdps) wrap.append(el("p", { class: "note", text: "rDPS credits buffs to whoever cast them: each player's damage, plus what their buffs "
+      + "added to everyone else's hits, less what others' buffs added to theirs. Parses are of plain DPS, so they're hidden here." }));
     return wrap;
   }
+
+  const GUARDS = ["Parried", "Shield blocked", "Perfect blocked", "Endured", "Resisted", "Dodged"];
+  const guarded = (r) => ((r.guard && r.guard.by) || []).reduce((a, b) => a + b, 0);
+  const DEATH_WHY = { 1: "a skill", 2: "a fall", 3: "a player", 4: "falling off the map" };
 
   function playerDetail(log, mode, r) {
     const box = el("div", { class: "pd" });
     const skills = (r.skills || []).slice().sort((a, b) => b.amount - a.amount);
     const tot = r.amount || 1;
+    const charged = mode === "done" && skills.some((x) => x.charged);
     const t = el("table", { class: "sk" }, [el("thead", {}, [el("tr", {}, [
       "Skill", "Amount", "%", "Hits", "Crit", "Avg", "Biggest",
-      mode === "done" ? "Back" : null].filter(Boolean).map((h, i) => el("th", { class: i ? "n" : "", text: h })))])]);
+      mode === "done" ? "Back" : null, charged ? "Full charge" : null].filter(Boolean).map((h, i) => el("th", { class: i ? "n" : "", text: h,
+        title: h === "Crit" ? "Hits that always crit (from what was picked in the skill) are left out" : "" })))])]);
     const tb = el("tbody");
     for (const s of skills) {
       tb.append(el("tr", {}, [
@@ -499,10 +521,12 @@
         el("td", { class: "n", text: num(s.amount) }),
         el("td", { class: "n", text: pct(s.amount, tot) }),
         el("td", { class: "n", text: num(s.hits) + (s.ticks ? ` +${s.ticks}` : "") }),
-        el("td", { class: "n", text: pct(s.crits, s.hits) }),
+        el("td", { class: "n", text: s.sureHits ? (s.hits > s.sureHits ? pct(s.crits - (s.sureCrits || 0), s.hits - s.sureHits) : "always") : pct(s.crits, s.hits),
+          title: s.sureHits ? `${s.sureHits} of ${s.hits} hits always crit; this is the rest` : "" }),
         el("td", { class: "n", text: num(s.amount / Math.max(1, s.hits + s.ticks)) }),
         el("td", { class: "n", text: num(s.biggest) }),
         mode === "done" ? el("td", { class: "n", text: pct(s.back, s.hits) }) : null,
+        charged ? el("td", { class: "n", text: s.charged ? pct(s.full, s.charged) : "", title: s.charged ? `${s.full} of ${s.charged} charged hits fully charged` : "" }) : null,
       ]));
     }
     t.append(tb);
@@ -511,22 +535,50 @@
     const side = el("div", { class: "pd-side" });
     const facts = [];
     if (mode === "done") {
-      facts.push(["Crit rate", pct(r.crits, r.hits)], ["Back attacks", pct(r.back, r.hits)],
+      const sh = (r.skills || []).reduce((a, x) => a + (x.sureHits || 0), 0), sc = (r.skills || []).reduce((a, x) => a + (x.sureCrits || 0), 0);
+      facts.push(["Crit rate", pct(r.crits, r.hits)]);
+      if (sh) facts.push(["Crit, without sure crits", pct(r.crits - sc, r.hits - sh)]);
+      facts.push(["Back attacks", pct(r.back, r.hits)],
         ["Perfect", pct(r.perfect, r.hits)], ["Strong", pct(r.strong, r.hits)],
-        ["Multi-hits", num(r.multi)], ["Missed", num(r.misses)], ["To the boss", pct(r.toBoss, r.amount)]);
+        ["Multi-hits", num(r.multi)], ["Missed", num(r.misses)], ["To the boss", pct(r.toBoss, r.amount)],
+        ["Active", pct(r.active, log.secs)]);
+      if (log.meter.rated && r.rated) facts.push(["rDPS", short(r.rated / (log.secs || 1))], ["Buffs moved", `${r.rated >= (r.dealt ?? r.amount) ? "+" : "−"}${short(Math.abs(r.rated - (r.dealt ?? r.amount)))}`]);
+      if (r.stagger) facts.push(["Stagger points", num(r.stagger)]);
     } else if (mode === "healing") {
       facts.push(["Overheal", short(r.overheal)], ["Crit rate", pct(r.crits, r.hits)]);
     } else {
       const g = r.guard || { by: [], kept: 0 };
-      facts.push(["Hits taken", num(r.hits)], ["Blocked", num(r.blocked)], ["Kept off by guards", short(g.kept || 0)]);
+      facts.push(["Hits taken", num(r.hits)], ["Blocked", num(r.blocked)], ["Kept off by guards", g.kept ? short(g.kept) : "—"]);
     }
     side.append(el("h4", { text: "Numbers" }), el("dl", { class: "facts" },
       facts.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])));
 
+    if (mode === "taken" && guarded(r)) {
+      const by = r.guard.by, all = guarded(r);
+      side.append(el("h4", { text: "Hits kept off" }));
+      by.forEach((n, i) => { if (n) side.append(el("div", { class: "up-row" }, [
+        el("span", { class: "nm", text: GUARDS[i] }),
+        el("span", { class: "sk-bar" }, [el("span", { style: `width:${(n / all) * 100}%` })]),
+        el("span", { class: "n", text: num(n) })])); });
+    }
+    const gave = (r.support || []).filter((x) => !x.got).sort((a, b) => b.amount - a.amount);
+    const got = (r.support || []).filter((x) => x.got).sort((a, b) => b.amount - a.amount);
+    if (gave.length) {
+      side.append(el("h4", { text: `Their buffs added ${short(gave.reduce((a, x) => a + x.amount, 0))} to others' damage` }));
+      for (const x of gave) side.append(el("div", { class: "up-row" }, [
+        el("span", { class: "nm" }, [skillPic(x.skill, false), x.name || `Skill ${x.skill}`, x.debuff ? el("span", { class: "faint", text: " · on the boss" }) : null]),
+        el("span"), el("span", { class: "n", text: short(x.amount) })]));
+    }
+    if (got.length) {
+      side.append(el("h4", { text: `Others' buffs added ${short(got.reduce((a, x) => a + x.amount, 0))} to theirs` }));
+      for (const x of got) side.append(el("div", { class: "up-row" }, [
+        x.p != null ? whoEl(log, x.p) : el("span", { class: "nm", text: x.name || "Someone" }),
+        el("span"), el("span", { class: "n", text: short(x.amount) })]));
+    }
     if ((r.uptime || []).length) {
       side.append(el("h4", { text: "Buff uptime" }));
-      for (const u of r.uptime) side.append(el("div", { class: "up-row" }, [
-        el("span", { class: "nm", text: u.name || `Effect ${u.skill}` }),
+      for (const u of r.uptime) side.append(el("div", { class: "up-row", title: `${u.times || 0} times${u.own ? " · their own" : ""}${u.triggered ? " · from a passive or Theostone" : ""}` }, [
+        el("span", { class: "nm" }, [u.name || `Effect ${u.skill}`, u.triggered ? el("span", { class: "faint", text: " · proc" }) : null]),
         el("span", { class: "sk-bar" }, [el("span", { style: `width:${Math.min(100, (u.secs / log.secs) * 100)}%` })]),
         el("span", { class: "n", text: pct(u.secs, log.secs) }),
       ]));
@@ -540,7 +592,7 @@
     }
     const pl = log.players[r.p];
     const pp = log.parses && log.parses[r.p];
-    if (pp && pp.all != null) side.prepend(el("div", { class: "pd-parse" }, [
+    if (mode === "done" && pp && pp.all != null) side.prepend(el("div", { class: "pd-parse" }, [
       el("span", { class: "k", text: "Parse" }), parseEl(pp.all, "All time"), el("span", { class: "m", text: "all time" }),
       pp.week != null ? parseEl(pp.week, "This week") : null, pp.week != null ? el("span", { class: "m", text: "this week" }) : null]));
     if (mode === "done") {  // compare: with another of the class here, else the next biggest; and with the class's best ranked log
@@ -650,7 +702,8 @@
       el("span", { class: "t", text: clock(d.at) }),
       el("span", { class: "x", text: "✕" }),
       whoEl(log, d.p),
-      el("span", { class: "by" }, [`killed by ${d.what || "something"}`, ...(d.killer ? [" (", mobPic(d.killer), d.killer, ")"] : [])]),
+      el("span", { class: "by" }, [d.reason === 2 || d.reason === 4 ? `died from ${DEATH_WHY[d.reason]}` : `killed by ${d.what || "something"}`,
+        ...(d.killerP != null ? [" (", whoEl(log, d.killerP), ")"] : d.killer ? [" (", mobPic(d.killer), d.killer, ")"] : [])]),
       el("span", { class: "spacer" }),
       el("span", { class: "more", text: "Recap ▾" }),
     ]);
@@ -1377,19 +1430,38 @@
     }
 
     const docs = await Promise.all(ranked.map((r) => loadRanks(r.npc)));  // for each best run's parse
+    // WCL's two headline numbers: the average of their best parse on each boss, and of their median parse there
+    // (the median over the kills in their logs, as their class, on that boss)
+    const bestP = ranked.map((r, i) => parseOf(docs[i], r.best.class, r.best.dps));
+    const medP = ranked.map((r, i) => {
+      const ps = c.logs.filter((l) => l.boss.npc === r.npc && l.result === "kill" && l.dps > 0)
+        .map((l) => parseOf(docs[i], l.class || r.best.class, l.dps)).filter((x) => x != null).sort((a, b) => a - b);
+      return ps.length ? ps[Math.floor((ps.length - 1) / 2)] : null;
+    });
+    const avg = (xs) => { const v = xs.filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const bpa = avg(bestP), mpa = avg(medP);
+    if (bpa != null) {
+      const big = (v, k, sub) => el("div", { class: "perf" }, [el("span", { class: `perf-v parse pz-${pzTier(Math.floor(v))}` }, [el("b", { text: v.toFixed(1) })]),
+        el("span", { class: "perf-k", text: k }), el("span", { class: "perf-s", text: sub })]);
+      view.append(el("div", { class: "perfs" }, [
+        big(bpa, "Best performance average", `their best parse on each of ${bestP.filter((x) => x != null).length} ranked bosses`),
+        mpa != null ? big(mpa, "Median performance average", "their median parse over their logged kills of each boss") : null,
+        el("div", { class: "perf-legend" }, [pzLegend()])]));
+    }
     if (ranked.length) view.append(el("div", { class: "panel", style: "margin-bottom:18px" }, [
       el("div", { class: "hd" }, [el("span", { text: "Ranked runs" }), el("span", { class: "sub", text: "kills sent for the rankings, best of each boss" })]),
       el("div", { class: "bd" }, [el("div", { class: "cr cb-head" }, [
         el("span", { text: "Boss" }), el("span", { text: "As" }), el("span", { class: "n", text: "Runs" }),
-        el("span", { class: "n", text: "Best DPS" }), el("span", { class: "n", text: "Parse" }), el("span", { class: "n", text: "Fastest" }),
+        el("span", { class: "n", text: "Best DPS" }), el("span", { class: "n", text: "Best" }), el("span", { class: "n", text: "Median" }), el("span", { class: "n", text: "Fastest" }),
       ]), ...ranked.map((r, i) => el("div", { class: "cr" }, [
-        el("a", { href: `#/boss/${r.npc}` }, [el("span", { text: r.name }),
+        el("a", { class: "cr-boss", href: `#/boss/${r.npc}` }, [bossPic(r.npc, "cr-pic"), el("span", { text: r.name }),
           (r.where || "").includes(",") ? el("span", { class: "tier", text: ` · ${r.where.split(",").slice(1).join(",").trim()}` }) : null]),
         el("span", { class: "m", text: `${r.best.class} · ${num(r.best.cp)} CP` }),
         el("span", { class: "n", text: String(r.runs) }),
         r.best.log ? el("a", { class: "n b", href: `#/log/${r.best.log}`, title: "Open its log", text: num(r.best.dps) })
           : el("span", { class: "n b", text: num(r.best.dps) }),
-        el("span", { class: "n" }, [parseEl(parseOf(docs[i], r.best.class, r.best.dps), "Best run")]),
+        el("span", { class: "n" }, [parseEl(bestP[i], "Best run")]),
+        el("span", { class: "n" }, [parseEl(medP[i], "Median of their logged kills")]),
         r.fastest.log ? el("a", { class: "n", href: `#/log/${r.fastest.log}`, text: mmss(r.fastest.secs) })
           : el("span", { class: "n", text: mmss(r.fastest.secs) }),
       ]))]),

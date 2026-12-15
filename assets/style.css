@@ -432,7 +432,7 @@ table.sk .n { text-align: right; font-variant-numeric: tabular-nums; white-space
 .hpbar { height: 8px; background: var(--panel-2); border-radius: 3px; overflow: hidden; }
 .hpbar > span { display: block; height: 100%; background: var(--hp); }
 .casts { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 2px 18px; }
-.crow { display: grid; grid-template-columns: 50px 14px 1fr auto; gap: 8px; font-size: 13px; padding: 3px 0;
+.crow { display: grid; grid-template-columns: 50px 14px 1fr 72px 70px; gap: 8px; font-size: 13px; padding: 3px 0;
   border-bottom: 1px solid color-mix(in oklab, var(--line) 45%, transparent); }
 .crow .t, .crow .s { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
 .crow .mk { color: var(--faint); }
@@ -506,12 +506,12 @@ a.cl:hover { text-decoration: none; background: color-mix(in oklab, var(--panel-
 .group-hd { font-size: 15px; color: var(--muted); font-weight: 600; margin: 22px 0 10px; }
 .group-hd:first-of-type { margin-top: 4px; }
 .bcard .tier { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
-.cr { display: grid; grid-template-columns: minmax(160px, 1fr) 190px 60px 100px 60px 70px; align-items: center; gap: 12px;
+.cr { display: grid; grid-template-columns: minmax(160px, 1fr) 190px 60px 100px 56px 60px 70px; align-items: center; gap: 12px;
   padding: 8px 4px; font-size: 13.5px; border-bottom: 1px solid color-mix(in oklab, var(--line) 55%, transparent); }
 .cr .n { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .cr .n.b { color: var(--ink); font-weight: 600; } .cr a.n { color: var(--accent); }
 .cr .m, .cr .tier { color: var(--muted); font-size: 12.5px; }
-@media (max-width: 860px) { .cr { grid-template-columns: minmax(0, 1fr) 40px 72px 50px 52px; gap: 8px; } .cr > :nth-child(2) { display: none; } }
+@media (max-width: 860px) { .cr { grid-template-columns: minmax(0, 1fr) 40px 72px 44px 44px 52px; gap: 8px; } .cr > :nth-child(2) { display: none; } }
 
 /* player skill timeline */
 .tl-hd { margin-top: 18px !important; }
@@ -1150,3 +1150,47 @@ a.rt-row:hover .rt-nm b { color: var(--accent); }
 .tile .v.pv { color: var(--pz); }
 :root[data-theme="light"] .ci.pic { background: #2a2a2f; }
 @media (max-width: 560px) { .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .tabs .tab { white-space: nowrap; flex: none; } }
+
+/* class performance */
+.cp-row { display: grid; grid-template-columns: 28px minmax(140px, 1fr) 60px 80px 80px 80px 80px minmax(160px, 1.4fr); gap: 12px; align-items: center;
+  padding: 8px 4px; border-bottom: 1px solid color-mix(in oklab, var(--line) 55%, transparent); font-size: 13.5px; }
+.cp-row.cp-all { grid-template-columns: 28px minmax(140px, 1fr) 64px 70px 50px 70px minmax(160px, 2fr); }
+.cp-head { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; padding: 10px 20px 8px; border-bottom: 1px solid var(--line); }
+.cp-row .n { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); } .cp-row .n.b { color: var(--ink); font-weight: 700; }
+.cp-rank { color: var(--faint); font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.cp-cls { display: flex; gap: 8px; align-items: center; } .cp-cls .nm { color: var(--cc, var(--ink)); font-weight: 600; }
+.cp-row.few { opacity: .5; }
+.cp-plot { position: relative; height: 16px; }
+.cp-bar { height: 10px; border-radius: 5px; overflow: hidden; display: block; }
+.cp-bar .lb-fill { display: block; height: 100%; border-radius: 5px; }
+.cp-row[style*="--cc"] .lb-fill { background: var(--cc, var(--accent)); }
+.cp-row[style*="--cc"] .lb-track { background: color-mix(in oklab, var(--cc, var(--accent)) 12%, var(--panel-2)); }
+@media (max-width: 860px) {
+  .cp-row { grid-template-columns: 22px minmax(0, 1fr) 70px 70px; gap: 8px; } .cp-head { padding-left: 16px; padding-right: 16px; }
+  .cp-row:not(.cp-all) > :is(:nth-child(3), :nth-child(4), :nth-child(7), :nth-child(8)) { display: none; }
+  .cp-row.cp-all { grid-template-columns: 22px minmax(0, 1fr) 54px 60px; }
+  .cp-row.cp-all > :is(:nth-child(3), :nth-child(5), :nth-child(7)) { display: none; }
+}
+.crow .hp { color: var(--hp); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; } .crow .s { text-align: right; }
+
+/* a character's headline parses (WCL's best and median performance averages) */
+.perfs { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; margin: 0 0 18px; }
+.perf { display: grid; gap: 2px; padding: 16px 22px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); min-width: 240px; }
+.perf-v b { font-size: 38px; font-weight: 800; line-height: 1.05; }
+.perf-k { font-weight: 600; font-size: 14px; }
+.perf-s { font-size: 12px; color: var(--muted); max-width: 260px; }
+.perf-legend { align-self: end; margin-left: auto; }
+.cr-boss { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.cr-pic { width: 30px; height: 30px; border-radius: 7px; flex: none; }
+@media (max-width: 560px) { .perf { min-width: 0; flex: 1 1 140px; padding: 12px 14px; } .perf-v b { font-size: 28px; } .perf-legend { margin-left: 0; } }
+.ps-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.ps-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.ps-cls h4 { margin: 0 0 6px; }
+.ps-row { display: grid; grid-template-columns: 140px 1fr 80px; gap: 10px; align-items: center; padding: 3px 0; font-size: 13px; }
+.ps-row .lb-track { height: 8px; border-radius: 4px; overflow: hidden; display: block; }
+.ps-row .lb-fill { display: block; height: 100%; border-radius: 4px; }
+.ps-row[style*="--cc"] .lb-fill { background: var(--cc, var(--accent)); }
+.ps-row .n { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) { .ps-grid { grid-template-columns: minmax(0, 1fr); } }
+.ps-tiles .tile { padding: 12px 14px; } .ps-tiles .tile .v { font-size: 21px; white-space: nowrap; } .ps-tiles { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.ps-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
