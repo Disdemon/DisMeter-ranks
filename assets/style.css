@@ -2729,3 +2729,18 @@ button.rp-foe.dead { opacity: .5; }
 .keys-r { display: grid; grid-template-columns: 170px 1fr; gap: 12px; padding: 4px 0; font-size: 13.5px; border-bottom: 1px solid color-mix(in oklab, var(--line) 45%, transparent); }
 html.fd-open { overflow: hidden; }
 @media (max-width: 600px) { .fd-back { padding-top: 8px; } .keys-r { grid-template-columns: 120px 1fr; } }
+/* field: server group picker, server clock, the timetable */
+.fb-bar .spacer { flex: 1; }
+.fb-clock { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; }
+.fb-note { display: block; margin: -8px 0 14px; font-size: 12.5px; }
+.fb-sched { margin-bottom: 16px; }
+.fs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0 18px; padding: 6px 16px 12px; }
+.fs-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 0 10px; padding: 8px 0; border-bottom: 1px solid color-mix(in oklab, var(--line) 50%, transparent); font-size: 13px; }
+.fs-row b { font-weight: 600; } .fs-row.boss b { color: var(--ink); } .fs-row.boss b::before { content: "◆ "; color: var(--danger); font-size: 10px; }
+.fs-when { font-size: 11.5px; grid-row: 2; }
+.fs-st { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.fs-st.on { color: var(--up); } .fs-st .dot { margin-right: 4px; }
+.fs-at { grid-row: 2; grid-column: 2; text-align: right; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tm-sched { padding: 0 16px 12px; } .tm-sched:empty { display: none; }
+.tm-sched h4 { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.tm-row.sm { padding-top: 5px; padding-bottom: 5px; }

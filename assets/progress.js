@@ -10,7 +10,7 @@
 
   async function viewProgress(view, DM, place) {
     const [d, names] = await Promise.all([apiJSON("v1/progress.json").catch(() => null), serverNames(), loadLookup()]);
-    const server = (id) => names.get(id) || `Server ${id}`;
+    const server = (id) => srvLabel(id, true);
     view.append(el("div", { class: "crumbs" }, [el("a", { href: "#/rankings", text: "Rankings" }), document.createTextNode(" › "),
       el("span", { text: "Progression" })]));
     view.append(el("h1", { text: "Progression" }), el("p", { class: "lead", text: "Which legion killed each boss first, and how far "
@@ -184,7 +184,7 @@
       box.append(el("div", { class: "hd" }, [el("span", { text: "Legion race" }), el("a", { class: "sub", href: "#/progress", text: "Progression ›" })]),
         el("div", { class: "bd" }, d.legions.slice(0, 5).map((L, i) => el("a", { class: "pg5", href: DMLog.legionHref(L.server, L.legion) }, [
           el("span", { class: "r", text: String(i + 1) }),
-          el("span", { class: "pg5-who" }, [el("b", { text: L.legion }), el("span", { class: "muted", text: names.get(L.server) || `Server ${L.server}` })]),
+          el("span", { class: "pg5-who" }, [el("b", { text: L.legion }), el("span", { class: "muted", text: srvLabel(L.server) })]),
           el("span", { class: "pg5-bar", title: `${L.kills} of ${all} bosses killed` }, [el("span", { style: `width:${(L.kills / (all || 1)) * 100}%` })]),
           el("b", { class: "n", text: `${L.kills}/${all}` })]))));
       box.hidden = false;
@@ -199,7 +199,7 @@
     const i = d ? d.legions.findIndex((L) => L.server === +server && L.legion === legion) : -1;
     return i < 0 ? null : { rank: i + 1, of: d.legions.length, kills: d.legions[i].kills, bosses: d.bosses.length };
   }
-  const serverName = async (id) => (await serverNames()).get(+id) || `server ${id}`;
+  const serverName = async (id) => (await loadServers(), srvLabel(id, true));
 
   window.DMProgress = { viewProgress, raceTeaser, placeOf, serverName, serverNames };
 })();

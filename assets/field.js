@@ -7,7 +7,113 @@
   const ASK_EVERY = 60;            // seconds between asking the server again (the client's kFieldEvery)
   const KINDS = ["Feral", "Intellect", "Nature", "Trans", "Special"];
   const ELYOS = [1010, 1011], ASMO = [1110, 1111];  // their home regions; Reshanta's are everyone's
-  const SERVER_KEY = "dm-field-server";
+  const SERVER_KEY = "dm-field-server", CLOCK_KEY = "dm-field-clock";
+
+  // Server groups, as the game numbers its servers (the hundreds digit; the client's lookup.cpp) and keeps their hours
+  // (its events.cpp). The same names repeat in every group: NA East Siel and Europe Siel are two servers.
+  const REGIONS = [
+    { d: 1, key: "nae", name: "NA East", short: "NAE", zone: "America/New_York", world: true },
+    { d: 2, key: "naw", name: "NA West", short: "NAW", zone: "America/Los_Angeles", world: true },
+    { d: 3, key: "eu", name: "Europe", short: "EU", zone: "Europe/Berlin", world: true },
+    { d: 4, key: "la", name: "Latin America", short: "LA", zone: "America/Sao_Paulo", world: true },
+    { d: 5, key: "as", name: "Asia", short: "AS", zone: "Asia/Tokyo", world: true },
+    { d: 0, key: "kr", name: "Korea & Taiwan", short: "KR", zone: "Asia/Seoul", world: false }];
+  const regionOf = (server) => REGIONS.find((r) => r.d === Math.floor(server / 100) % 10) || REGIONS[0];
+  const serverName = (names, server) => `${regionOf(server).name} · ${names.get(server) || `Server ${server}`}`;
+  function guessRegion() {  // from this PC's time zone, as the client guesses it
+    let z = "";
+    try { z = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { /* old browser */ }
+    const any = (xs) => xs.some((x) => z.includes(x));
+    if (z === "Asia/Seoul" || z === "Asia/Taipei") return 0;
+    if (any(["Los_Angeles", "Vancouver", "Tijuana", "Denver", "Phoenix", "Boise", "Edmonton", "Anchorage", "Juneau", "Honolulu"])) return 2;
+    if (any(["Sao_Paulo", "Argentina", "Buenos_Aires", "Santiago", "Bogota", "Lima", "Caracas", "Montevideo", "Asuncion", "La_Paz", "Fortaleza", "Recife", "Bahia", "Belem", "Manaus", "Mexico"])) return 4;
+    if (z.startsWith("America/")) return 1;
+    if (z.startsWith("Asia/") || z.startsWith("Australia/") || z.startsWith("Pacific/")) return 5;
+    return 3;
+  }
+  // the server you picked, else the first Elyos server of your guessed group
+  function chosenServer(d) {
+    const names = new Map(d.servers);
+    let server = +localStorage.getItem(SERVER_KEY) || 0;
+    if (names.has(server)) return server;
+    const g = guessRegion(), first = d.servers.find((x) => x[0] < 2000 && Math.floor(x[0] / 100) % 10 === g);
+    return first ? first[0] : d.servers[0] ? d.servers[0][0] : 1101;
+  }
+
+  // -- wall clocks in a time zone, without a library: the offset is read back from Intl
+  const fmts = new Map();
+  function partsIn(ms, zone) {
+    let f = fmts.get(zone);
+    if (!f) { f = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }); fmts.set(zone, f); }
+    const o = {}; for (const p of f.formatToParts(ms)) o[p.type] = +p.value;
+    return o;
+  }
+  const offsetOf = (ms, zone) => { const p = partsIn(ms, zone); return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second) - Math.floor(ms / 1000) * 1000; };
+  function zoned(y, m, d, minute, zone) {  // that day's minute on the zone's clock, as a time; the first one when clocks go back
+    const guess = Date.UTC(y, m - 1, d, 0, minute);
+    let t = guess - offsetOf(guess, zone);
+    t = guess - offsetOf(t, zone);
+    const earlier = t - 3600e3;
+    return offsetOf(earlier, zone) !== offsetOf(t, zone) && guess - offsetOf(earlier, zone) === earlier ? earlier : t;
+  }
+
+  // -- the game's timetable (the client's events.cpp, rule for rule): minutes into the day on the group's clock
+  const EVERY_DAY = 0x7f, day = (n) => 1 << n;  // 0: Sunday
+  const EVENTS = [
+    { id: "kaira", name: "Watcher Kaira", when: "a few times a day", boss: true },
+    { id: "argo", name: "Argo, the Spirit King", when: "twice a day", boss: true },
+    { id: "nahma", name: "Guardian Lord Nahma", when: "Friday and Sunday", boss: true },
+    { id: "siege", name: "Siege bosses", when: "twice a week", boss: true },
+    { id: "artifacts", name: "Artifact Siege", when: "twice a week" },
+    { id: "middle", name: "Middle Reshanta siege", when: "some evenings" },
+    { id: "rift", name: "Spacetime Rift", when: "every three hours" },
+    { id: "invasion", name: "Dimensional Invasion", when: "every hour at half past" },
+    { id: "shugo", name: "Shugo Festival", when: "every hour" },
+    { id: "battlefield", name: "Battlefield", when: "twice a day" },
+    { id: "market", name: "Black Market", when: "new stock every hour" },
+    { id: "daily", name: "Daily reset", when: "every day" },
+    { id: "weekly", name: "Weekly reset", when: "on Wednesday" }];
+  function ruleOf(world, id) {
+    switch (id) {
+      case "shugo": return { first: 0, every: 60, mins: 10 };
+      case "invasion": return { first: 30, every: 60, mins: 13 };
+      case "rift": return { first: 120, every: 180, mins: 60 };
+      case "battlefield": return { first: 11 * 60, mins: 180, second: (world ? 19 : 20) * 60, secondMins: 120 };
+      case "daily": case "weekly": return { days: id === "weekly" ? day(3) : EVERY_DAY, first: world ? 16 * 60 : 5 * 60, zone: world ? "Asia/Seoul" : null };
+      case "market": return { first: 0, every: 60 };
+      case "kaira": return { first: 60, every: world ? 180 : 240 };
+      case "argo": return { first: world ? 10 * 60 + 30 : 9 * 60, every: 720 };
+      case "artifacts": return { days: world ? day(4) | day(6) : day(3) | day(6), first: world ? 21 * 60 : 21 * 60 + 30, mins: 30 };
+      case "siege": return { days: world ? day(4) | day(6) : day(3) | day(6), first: world ? 21 * 60 + 30 : 21 * 60 + 45, mins: 30 };
+      case "middle": return { days: world ? day(1) | day(4) | day(6) : day(3) | day(6), first: world ? 21 * 60 + 30 : 21 * 60 + 45, mins: 30 };
+      case "nahma": return { days: day(0) | day(5), first: world ? 21 * 60 : 22 * 60, mins: 30 };
+    }
+    return null;
+  }
+  // when an event is on in [from, to): [{start, end}] in ms
+  function happenings(region, id, from, to) {
+    const r = ruleOf(region.world, id); if (!r) return [];
+    const zone = r.zone || region.zone, days = r.days ?? EVERY_DAY, out = [];
+    const a = partsIn(from, zone);
+    for (let i = -1; ; i++) {
+      const dt = new Date(Date.UTC(a.year, a.month - 1, a.day + i)), y = dt.getUTCFullYear(), m = dt.getUTCMonth() + 1, dd = dt.getUTCDate();
+      if (zoned(y, m, dd, 0, zone) > to) break;
+      if (!(days >> dt.getUTCDay() & 1)) continue;
+      const add = (minute, mins) => { const start = zoned(y, m, dd, minute, zone), end = mins ? start + mins * 60e3 : 0;
+        if ((end || start) > from && start < to) out.push({ start, end }); };
+      for (let mi = r.first; mi < 1440; mi += r.every || 1440) add(mi, r.mins || 0);
+      if (r.second != null) add(r.second, r.secondMins || 0);
+    }
+    return out.sort((x, y) => x.start - y.start);
+  }
+  // what's on now or next of each event, for a group
+  function timetable(region, now = Date.now()) {
+    return EVENTS.map((e) => {
+      const list = happenings(region, e.id, now - 4 * 3600e3, now + 8 * 86400e3);
+      const on = list.find((h) => h.end && h.start <= now && h.end > now), next = list.find((h) => h.start > now);
+      return { ...e, on, next };
+    }).filter((x) => x.on || x.next);
+  }
 
   let data = null;
   const loadField = () => data || (data = fetch("assets/game/field.json").then((r) => (r.ok ? r.json() : null)).catch(() => null));
@@ -15,6 +121,7 @@
   const ago = (s) => s < 90 ? `${Math.max(0, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
   const left = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
     return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
+  const until = (s) => s >= 86400 ? `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h` : left(s);  // far off: days and hours
   const at = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
   function petPic(id, has, cls = "petpic") {
@@ -30,18 +137,47 @@
     if (!d) { view.append(el("p", { class: "muted", text: "The field boss list isn't on this site (assets/game/field.json)." })); return; }
     const pets = new Map(d.pets.map((p) => [p[0], p]));
     const names = new Map(d.servers);
-    let server = +localStorage.getItem(SERVER_KEY) || 0;
-    if (!names.has(server)) server = d.servers[0] ? d.servers[0][0] : 1001;
+    let server = chosenServer(d);
 
-    // -- the server picker
-    const pick = el("select", { class: "srv", "aria-label": "Game server" }, [
-      el("optgroup", { label: "Elyos" }, d.servers.filter((s) => s[0] < 2000).map((s) => el("option", { value: s[0], text: s[1] }))),
-      el("optgroup", { label: "Asmodians" }, d.servers.filter((s) => s[0] >= 2000).map((s) => el("option", { value: s[0], text: s[1] }))),
-    ]);
-    pick.value = String(server);
+    // -- the server picker: the server group first (the same names are in every group), then the server
+    const groups = REGIONS.filter((g) => d.servers.some((x) => Math.floor(x[0] / 100) % 10 === g.d));
+    const gPick = el("select", { class: "srv", "aria-label": "Server group" }, groups.map((g) => el("option", { value: g.d, text: g.name })));
+    const pick = el("select", { class: "srv", "aria-label": "Game server" });
+    const fillServers = () => {
+      const g = +gPick.value, here = d.servers.filter((x) => Math.floor(x[0] / 100) % 10 === g);
+      pick.replaceChildren(el("optgroup", { label: "Elyos" }, here.filter((x) => x[0] < 2000).map((x) => el("option", { value: x[0], text: x[1] }))),
+        el("optgroup", { label: "Asmodians" }, here.filter((x) => x[0] >= 2000).map((x) => el("option", { value: x[0], text: x[1] }))));
+    };
+    gPick.value = String(regionOf(server).d); fillServers(); pick.value = String(server);
+    let clockMode = localStorage.getItem(CLOCK_KEY) === "server" ? "server" : "mine";
+    const clockEl = el("span", { class: "fb-clock" });
+    const clockSeg = el("div", { class: "seg", role: "group", "aria-label": "Times in" }, [["mine", "My time"], ["server", "Server time"]].map(([k, label]) =>
+      el("button", { class: "seg-b" + (clockMode === k ? " on" : ""), "data-k": k, text: label, onclick: () => { clockMode = k; localStorage.setItem(CLOCK_KEY, k);
+        for (const b of clockSeg.children) b.classList.toggle("on", b.dataset.k === k); draw(); drawSched(); } })));
     const note = el("span", { class: "muted fb-note" });
     const board = el("div", { class: "fb-board" });
-    const timers = el("div", {}, [el("div", { class: "fb-bar" }, [el("label", { class: "muted", text: "Server" }), pick, note]), board]);
+    const sched = el("section", { class: "panel fb-sched" });
+    const timers = el("div", {}, [el("div", { class: "fb-bar" }, [el("label", { class: "muted", text: "Server" }), gPick, pick, clockEl, el("span", { class: "spacer" }), clockSeg]),
+      note, sched, board]);
+    // a time as the picked clock shows it
+    const fmtAt = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...(clockMode === "server" ? { timeZone: regionOf(server).zone } : {}) });
+    const fmtDay = (ms) => new Date(ms).toLocaleDateString([], { weekday: "short", ...(clockMode === "server" ? { timeZone: regionOf(server).zone } : {}) });
+    const zoneShort = () => { try { return new Intl.DateTimeFormat("en-US", { timeZone: regionOf(server).zone, timeZoneName: "short" }).formatToParts(Date.now()).find((p) => p.type === "timeZoneName").value; } catch { return ""; } };
+    function drawClock() {
+      clockEl.textContent = `Server time ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: regionOf(server).zone })} ${zoneShort()}`;
+    }
+    // -- the timetable: bosses and events on a fixed schedule, on the group's clock
+    function drawSched() {
+      const now = Date.now(), rows = timetable(regionOf(server), now);
+      const row = (x) => el("div", { class: "fs-row" + (x.on ? " on" : "") + (x.boss ? " boss" : "") }, [
+        el("b", { text: x.name }), el("span", { class: "muted fs-when", text: x.when }),
+        x.on ? el("span", { class: "fs-st on", "data-end": x.on.end }, [el("span", { class: "dot", text: "●" }), `On now · ends in ${left((x.on.end - now) / 1000)}`])
+          : el("span", { class: "fs-st", "data-at": x.next.start }, [`in ${until((x.next.start - now) / 1000)}`]),
+        el("span", { class: "fs-at", text: x.next ? `${x.next.start - now > 20 * 3600e3 ? fmtDay(x.next.start) + " " : ""}${fmtAt(x.next.start)}` : "" })]);
+      sched.replaceChildren(el("div", { class: "hd" }, [el("span", { text: "On a schedule" }),
+        el("span", { class: "sub", text: `${regionOf(server).name}'s clock · the times the client keeps; bosses first` })]),
+        el("div", { class: "fs-grid" }, [...rows.filter((x) => x.boss), ...rows.filter((x) => !x.boss)].map(row)));
+    }
     const petsBox = el("div", { hidden: "" });
     const showPets = /^#\/field\/pets?(\/|$)/.test(location.hash);
     const tabs = el("div", { class: "tabs fb-tabs", role: "tablist" }, [
@@ -54,7 +190,7 @@
     function pickTab(t) {
       for (const b of tabs.children) { b.classList.toggle("on", b.dataset.t === t); b.setAttribute("aria-selected", String(b.dataset.t === t)); }
       timers.hidden = t !== "timers"; petsBox.hidden = t !== "pets"; histBox.hidden = t !== "history";
-      if (t === "history" && histFor !== server) { histFor = server; historyPanel(histBox, d, server, names.get(server)); }
+      if (t === "history" && histFor !== server) { histFor = server; historyPanel(histBox, d, server, serverName(names, server)); }
     }
     tabs.addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) pickTab(b.dataset.t); });
     view.append(tabs, timers, histBox, petsBox);
@@ -91,7 +227,7 @@
       }
       if (t.at > now) return { order: 1, at: t.at, kids: [el("span", { class: "fb-st due" }, [
         el("span", { class: "dot", "aria-hidden": "true", text: "◷" }), `Back in ${left((t.at - now) / 1000)}`]),
-      el("span", { class: "fb-sub", text: `at ${at(t.at)} · ${by}` })] };
+      el("span", { class: "fb-sub", text: `at ${fmtAt(t.at)} · ${by}` })] };
       return { order: 2, kids: [el("span", { class: "fb-st late" }, [
         el("span", { class: "dot", "aria-hidden": "true", text: "!" }), `Due ${ago((now - t.at) / 1000)} ago`]),
       el("span", { class: "fb-sub", text: `not seen up yet · ${by}` })] };
@@ -132,10 +268,19 @@
       if (!view.isConnected) { clearInterval(timer); return; }
       if (Date.now() - asked > ASK_EVERY * 1000) { ask(); return; }
       for (const c of cells) c.st.replaceChildren(...status(said(c.b[0])).kids);
+      drawClock();
+      const now = Date.now(); let stale = false;
+      for (const x of sched.querySelectorAll(".fs-st")) {
+        if (x.dataset.end) { const s = (x.dataset.end - now) / 1000; if (s <= 0) stale = true; else x.lastChild.textContent = `On now · ends in ${left(s)}`; }
+        else { const s = (x.dataset.at - now) / 1000; if (s <= 0) stale = true; else x.textContent = `in ${until(s)}`; }
+      }
+      if (stale) drawSched();
     }
-    pick.addEventListener("change", () => { server = +pick.value; localStorage.setItem(SERVER_KEY, server); feed = null; sumP = null; ask();
-      if (!histBox.hidden) { histFor = server; historyPanel(histBox, d, server, names.get(server)); } else histFor = null;
+    gPick.addEventListener("change", () => { fillServers(); pick.value = pick.querySelector("option").value; pick.dispatchEvent(new Event("change")); });
+    pick.addEventListener("change", () => { server = +pick.value; localStorage.setItem(SERVER_KEY, server); feed = null; sumP = null; ask(); drawClock(); drawSched();
+      if (!histBox.hidden) { histFor = server; historyPanel(histBox, d, server, serverName(names, server)); } else histFor = null;
       dispatchEvent(new Event("dm-field-server")); });
+    drawClock(); drawSched();
     await ask();
     timer = setInterval(tick, 1000);
 
@@ -250,10 +395,8 @@
     return (sumP = (async () => {
       const d = await loadField();
       if (!d) return null;
-      const names = new Map(d.servers);
-      let server = +localStorage.getItem(SERVER_KEY) || 0;
-      if (!names.has(server)) server = d.servers[0] ? d.servers[0][0] : 1001;
-      const out = { server, name: names.get(server) || `Server ${server}`, rows: [], live: false };
+      const names = new Map(d.servers), server = chosenServer(d);
+      const out = { server, name: serverName(names, server), rows: [], live: false };
       const f = await apiJSON(`v1/field/${server}.json`).catch(() => null);
       if (!f || f.server !== server || !Array.isArray(f.bosses)) return out;
       out.live = true;
@@ -273,5 +416,5 @@
     })());
   }
 
-  window.DMField = { viewField, summary, ago, left, at };
+  window.DMField = { viewField, summary, ago, left, at, timetable, regionOf, REGIONS };
 })();

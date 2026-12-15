@@ -59,7 +59,7 @@
         el("h1", { class: "pf-name", text: a.name }),
         el("div", { class: "pf-meta" }, [classIcon(a.class, "pf-ci"), el("b", { text: a.class || "Unknown" }), el("span", { text: `Lv. ${a.level}` }),
           a.race ? el("span", { class: "pf-race " + a.race.toLowerCase(), text: a.race }) : null]),
-        el("div", { class: "pf-meta sub" }, [el("span", { text: [a.serverName, a.region].filter(Boolean).join(" · ") }),
+        el("div", { class: "pf-meta sub" }, [el("span", { text: SRV.has(+a.server) ? srvLabel(a.server, true) : [a.serverName, a.region].filter(Boolean).join(" · ") }),
           a.legion ? el("a", { href: extras.legionHref(a.server, a.legion), text: `⚑ ${a.legion}` }) : null,
           el("span", { class: "muted", text: `Looked up ${ago(a.fetched)}` })])]),
       el("div", { class: "pf-cards" }, [
@@ -485,7 +485,7 @@
       const low = q.toLocaleLowerCase();
       const rows = ((d && d.characters) || []).filter((c) => c.name.toLocaleLowerCase().startsWith(low) && !(c.server === a.server && c.name === a.name)).slice(0, 8);
       list.replaceChildren(...(rows.length ? rows.map((c) => el("button", { class: "pf-vs-opt", role: "option", style: ccStyle(c.class) || null, onclick: () => load(c.server, c.name) }, [
-        c.class ? classIcon(c.class, "pf-ci") : null, el("b", { text: c.name }), el("span", { class: "muted", text: `${c.class || ""} · server ${c.server}` })]))
+        c.class ? classIcon(c.class, "pf-ci") : null, el("b", { text: c.name }), el("span", { class: "muted", text: `${c.class || ""} · ${srvLabel(c.server)}` })]))
         : [el("p", { class: "muted pf-small", text: "Nobody by that name in DisMeter's logs." })]));
     }
     const out = el("div", { class: "pf-tabbody" });
@@ -514,7 +514,7 @@
       const nodes = (x) => (x.boards || []).reduce((t, bd) => t + (bd.open || 0), 0);
       const who = (x, side) => el("a", { class: `pf-vs-who ${side}`, href: DMLog.charHref(x.server, x.name), style: ccStyle(x.class) || null }, [
         x.picture ? el("img", { class: "pf-vs-pic", src: x.picture, alt: "", referrerpolicy: "no-referrer" }) : el("span", { class: "pf-vs-pic none" }, [classIcon(x.class, "pf-ci")]),
-        el("span", { class: "pf-eq-tx" }, [el("b", { class: "pf-vs-nm", text: x.name }), el("span", { class: "pf-eq-sub", text: `${x.class} · Lv ${x.level} · ${x.serverName || x.server}` })])]);
+        el("span", { class: "pf-eq-tx" }, [el("b", { class: "pf-vs-nm", text: x.name }), el("span", { class: "pf-eq-sub", text: `${x.class} · Lv ${x.level} · ${SRV.has(+x.server) ? srvLabel(x.server) : x.serverName || x.server}` })])]);
       // a measure, both sides: each its bar against the larger, the better one bold, and the gap
       const row = (k, va, vb, f = num, higher = true) => {
         if (va == null && vb == null) return null;

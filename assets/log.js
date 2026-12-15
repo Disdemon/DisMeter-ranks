@@ -2376,8 +2376,7 @@
     const best = c.bosses.filter((b) => b.best).sort((a, b) => b.best.dps - a.best.dps)[0];
     view.append(el("div", { class: "crumbs" }, [el("a", { href: "#/rankings", text: "Rankings" }),
       document.createTextNode(" › "), el("span", { text: c.name })]));
-    const srv = document.createTextNode(` ${c.class || "Unknown class"} · server ${c.server}`);
-    DMProgress.serverName(c.server).then((n) => { srv.textContent = ` ${c.class || "Unknown class"} · ${n}`; });
+    const srv = document.createTextNode(` ${c.class || "Unknown class"} · ${srvLabel(c.server, true)}`);
     const perf = el("div", { class: "ch-perf" });  // what DisMeter saw of them: under "Raids & logs" once the profile (profile.js) is up
     const head = el("div", { class: "boss-head" }, [el("div", {}, [
       el("h1", { class: "ch-name", text: c.name, style: ccStyle(c.class) || null }),
@@ -2808,7 +2807,7 @@
       el("span", { text: g.legion })]));
     view.append(el("div", { class: "boss-head" }, [el("div", {}, [
       el("h1", { text: g.legion }),
-      el("div", { class: "where", text: `Legion · server ${g.server}` }),
+      el("div", { class: "where", text: `Legion · ${srvLabel(g.server, true)}` }),
     ])]));
     const where = view.querySelector(".boss-head .where");
     DMProgress.serverName(g.server).then((n) => { where.textContent = `Legion · ${n}`; });
@@ -2986,7 +2985,7 @@
           el("div", { class: "sr-list" }, legions.map((g) => el("a", { class: "sr", href: legionHref(g.server, g.legion) }, [
             el("span", { class: "ci lg", "aria-hidden": "true", text: "⚑" }),
             el("span", { class: "nm", text: g.legion }),
-            el("span", { class: "muted", text: `server ${g.server}` }),
+            el("span", { class: "muted", text: srvLabel(g.server) }),
             el("span", { class: "spacer" }),
             el("span", { class: "n", text: `${g.members} member${g.members === 1 ? "" : "s"} seen · ${g.logs} log${g.logs === 1 ? "" : "s"}` }),
           ]))));
@@ -3001,7 +3000,7 @@
           classBadge(c.class, ABBR[cls]),
           el("span", { class: "nm", text: c.name }),
           el("span", { class: "muted cls", text: c.class || "Unknown class" }),
-          el("span", { class: "muted", text: `server ${c.server}` }),
+          el("span", { class: "muted", text: srvLabel(c.server) }),
           el("span", { class: "spacer" }),
           el("span", { class: "n", text: [c.runs ? `${c.runs} ranked` : "", c.logs ? `${c.logs} log${c.logs > 1 ? "s" : ""}` : ""]
             .filter(Boolean).join(" · ") }),

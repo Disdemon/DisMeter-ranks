@@ -39,7 +39,7 @@
     const view = DM.view = el("div");  // this render's own: a slower one before it can't write into it
     host.replaceChildren(view);
     try {
-      await loadGameArt();  // which game pictures exist (fetched once)
+      await Promise.all([loadGameArt(), loadServers()]);  // which game pictures exist, the servers' names (fetched once)
       const head = p[0] || "home";
       if (head === "home") await viewHome(view);
       else if (head === "bosses") await viewBosses(view);
@@ -244,10 +244,23 @@
     const sub = el("a", { class: "sub", href: "#/field", text: "All timers ›" });
     const body = el("div", { class: "bd tm-list" }, [el("p", { class: "muted", text: "Asking the server…" })]);
     const head = el("p", { class: "tm-head muted" });
-    const panel = el("section", { class: "panel tm" }, [el("div", { class: "hd" }, [el("span", { text: "Field bosses" }), sub]), head, body]);
-    let rows = [], timer = 0;
+    const sched = el("div", { class: "tm-sched" });  // the group's bosses on a schedule, under the live ones
+    const panel = el("section", { class: "panel tm" }, [el("div", { class: "hd" }, [el("span", { text: "Field bosses" }), sub]), head, body, sched]);
+    let rows = [], timer = 0, server = null;
+    function drawSched() {
+      if (server == null || !DMField.timetable) return;
+      const seen = new Set(rows.map((r) => r.name));  // a boss players reported: their times win over the timetable's
+      const now = Date.now(), list = DMField.timetable(DMField.regionOf(server), now).filter((x) => x.boss && !seen.has(x.name))
+        .sort((a, c) => (a.on ? 0 : a.next.start - now) - (c.on ? 0 : c.next.start - now)).slice(0, 4);
+      sched.replaceChildren(el("h4", { text: `On a schedule · ${DMField.regionOf(server).name}` }), ...list.map((x) => el("a", { class: "tm-row sm", href: "#/field" }, [
+        el("span", { class: "tm-nm" }, [el("b", { text: x.name }), el("span", { class: "faint", text: x.when })]),
+        x.on ? el("span", { class: "fb-st up" }, [el("span", { class: "dot", "aria-hidden": "true", text: "●" }), "On now"])
+          : el("span", { class: "fb-st due" }, [el("span", { class: "dot", "aria-hidden": "true", text: "◷" }),
+            x.next.start - now >= 86400e3 ? `${Math.floor((x.next.start - now) / 86400e3)}d ${Math.floor(((x.next.start - now) % 86400e3) / 3600e3)}h` : DMField.left((x.next.start - now) / 1000)])])));
+    }
     function draw() {
       if (!panel.isConnected && timer) { clearInterval(timer); return; }
+      drawSched();
       const now = Date.now();
       const up = rows.filter((r) => r.up), due = rows.filter((r) => !r.up && r.at > now);
       const shown = [...up.slice(0, due.length ? 3 : 7), ...due.slice(0, 7 - Math.min(up.length, due.length ? 3 : 7))];
@@ -262,7 +275,7 @@
     DMField.summary().then((s) => {
       if (!s) { body.replaceChildren(el("p", { class: "muted", text: "Field bosses aren't on this site." })); return; }
       sub.textContent = `${s.name} ›`;
-      rows = s.rows; draw();
+      server = s.server; rows = s.rows; draw();
       timer = setInterval(draw, 1000);
     });
     return panel;
@@ -849,7 +862,9 @@
     const cols = `26px minmax(150px, 1.4fr) 70px ${bosses.map(() => "52px").join(" ")}`;
     function draw() {
       for (const t of tabs.children) t.classList.toggle("on", t.dataset.c === cls);
-      const rows = cls ? (doc.classes[cls] || []).map((r) => ({ ...r, cls })) : doc.all || [];
+      const region = regionPref.get();
+      const src = region !== "" && doc.regions ? doc.regions[region] || { classes: {}, all: [] } : doc;  // the group's own lists
+      const rows = (cls ? (src.classes[cls] || []).map((r) => ({ ...r, cls })) : src.all || []).filter((r) => inRegion(r.server, region));
       body.replaceChildren(el("div", { class: "as-wrap" }, [el("div", { class: "as" }, [
         el("div", { class: "as-row as-head", style: `grid-template-columns:${cols}` }, [el("span"), el("span", { text: "Character" }),
           el("span", { class: "n", text: "Points" }),
@@ -857,7 +872,7 @@
         ...rows.slice(0, shown).map((r, i) => el("div", { class: "as-row", style: `grid-template-columns:${cols}` }, [
           el("span", { class: "rank" }, [rankPic(i + 1, rows.length)]),
           el("a", { class: "as-who", href: DMLog.charHref(r.server, r.name), style: ccStyle(CLS[r.cls] || r.cls) || null }, [classBadge(CLS[r.cls] || r.cls, INITIAL[r.cls]),
-            el("span", { class: "nm", text: r.name }), el("span", { class: "muted", text: `· ${r.server}` })]),
+            el("span", { class: "nm", text: r.name }), el("span", { class: "muted", text: `· ${srvLabel(r.server)}` })]),
           el("span", { class: "n b", text: r.points.toFixed(1) }),
           ...bosses.map((b) => el("span", { class: "n" }, [r.bosses[b] != null ? parseEl(Math.floor(r.bosses[b]), doc.bosses[b]) : el("span", { class: "faint", text: "—" })]))])),
       ])]), rows.length > shown ? el("button", { class: "btn more", text: `Show more (${rows.length - shown})`, onclick: () => { shown += 25; draw(); } }) : null,
@@ -866,7 +881,8 @@
     }
     draw();
     return el("div", { class: "panel", style: "margin-top:22px" }, [
-      el("div", { class: "hd" }, [el("span", { text: "All stars" }), el("span", { class: "sub", text: "points over every ranked boss" })]),
+      el("div", { class: "hd" }, [el("span", { text: "All stars" }), el("span", { class: "sub", text: "points over every ranked boss" }),
+        el("span", { class: "spacer" }), regionSelect(() => { shown = 25; draw(); })]),
       el("div", { class: "bd tabs-bd" }, [tabs]), body]);
   }
 
@@ -963,12 +979,13 @@
       for (const s of periods.children) s.classList.toggle("on", s.dataset.p === period);
       renderBoard(board, doc, cls, period);
     }
+    const regionPick = regionSelect(() => sync());
 
     view.append(el("div", { class: "panel" }, [
       el("div", { class: "hd" }, [
         el("span", { text: "Leaderboard" }),
         el("span", { class: "sub", text: "best run per character" }),
-        el("span", { class: "spacer" }), buildLink, periods,
+        el("span", { class: "spacer" }), buildLink, regionPick, periods,
       ]),
       el("div", { class: "bd tabs-bd" }, [tabs]),
       board,
@@ -1104,7 +1121,10 @@
 
   function renderBoard(host, doc, cls, period) {
     host.innerHTML = "";
-    const rows = doc.top[cls] || [];
+    // a server group's own board when the server builds one (its top 20, not the world's top 20 filtered)
+    const region = regionPref.get(), all = doc.top[cls] || [], own = region !== "" && doc.regions ? doc.regions[region] : null;
+    const rows = own ? own[cls] || [] : all.filter((r) => inRegion(r.server, region));
+    if (region !== "" && !rows.length) { host.append(el("p", { class: "muted", text: own ? `No ranked ${CLS[cls] || cls} runs on ${groupOf(region * 100).name} servers yet.` : `None of the top ${all.length} are on ${groupOf(region * 100).name} servers yet.` })); return; }
     const g = doc.groups.find((x) => x.cls === cls && x.cp === null && x.period === period);
 
     // top players — horizontal magnitude bars, one accent hue, value direct-labelled
@@ -1118,7 +1138,7 @@
           r.name && r.server != null && !r.log
             ? el("a", { class: "lb-name", href: DMLog.charHref(r.server, r.name), text: r.name })
             : el("span", { class: "lb-name" + (r.name ? "" : " anon"), text: r.name || "Anonymous" }),
-          r.server ? el("span", { class: "lb-srv", text: `· ${r.server}` }) : null,
+          r.server ? el("span", { class: "lb-srv", text: `· ${srvLabel(r.server)}` }) : null,
         ]),
         el("span", { class: "lb-cp", text: `${num(r.cp)} CP` }),
         el("span", { class: "lb-track" }, [

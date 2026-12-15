@@ -173,6 +173,34 @@ function loadGameArt() {
       GAME.alias = d.alias || {}; GAME.maps = d.maps || {}; GAME.homes = d.homes || {}; });
   return GAME.ready;
 }
+// Game servers by name, and the server groups they're in (the hundreds digit of the number, as the game and the client
+// count them). The same names are in every group, so a server is shown with its group: "NAE Siel".
+const SERVER_GROUPS = [
+  { d: 1, name: "NA East", short: "NAE" }, { d: 2, name: "NA West", short: "NAW" }, { d: 3, name: "Europe", short: "EU" },
+  { d: 4, name: "Latin America", short: "LA" }, { d: 5, name: "Asia", short: "AS" }, { d: 0, name: "Korea & Taiwan", short: "KR" }];
+const SRV = new Map();
+let _srv = null;
+function loadServers() {
+  return _srv || (_srv = fetch("assets/game/field.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
+    .then((d) => { for (const [id, n] of d.servers || []) SRV.set(id, n); }));
+}
+const groupOf = (id) => SERVER_GROUPS.find((g) => g.d === Math.floor(+id / 100) % 10);
+function srvLabel(id, long = false) {
+  if (id == null || id === "") return "";
+  const n = SRV.get(+id), g = groupOf(id);
+  return n && g ? `${long ? g.name : g.short} ${n}` : `server ${id}`;
+}
+// the server group you read boards for ("" for all), kept between visits
+const regionPref = { get: () => localStorage.getItem("dm-region") ?? "", set: (v) => localStorage.setItem("dm-region", v) };
+function regionSelect(onChange, extra = "") {
+  const s = el("select", { class: "srv rg-pick " + extra, "aria-label": "Server group" }, [el("option", { value: "", text: "All regions" }),
+    ...SERVER_GROUPS.map((g) => el("option", { value: String(g.d), text: g.name }))]);
+  s.value = regionPref.get();
+  s.addEventListener("change", () => { regionPref.set(s.value); onChange(s.value); });
+  return s;
+}
+const inRegion = (server, r) => r === "" || (server != null && groupOf(server)?.d === +r);
+
 // gear icons and names, and monsters' portraits: only log pages need them, so only they load them
 function loadLookup() {
   GAME.more = GAME.more || fetch("assets/game/lookup.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
