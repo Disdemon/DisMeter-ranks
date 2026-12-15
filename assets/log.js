@@ -1766,6 +1766,29 @@
     ]));
     view.append(grid);
 
+    // attendance, as on a Warcraft Logs guild page: each day the legion has logs (UTC days), who of it was in one
+    const days = g.days || [];
+    if (days.length && g.members.length) {
+      const shown = days.slice(0, innerWidth < 700 ? 8 : days.length).slice().reverse();  // oldest first, left to right
+      const fmt = (d) => new Date(d * 86400e3).toLocaleDateString(undefined, { month: "numeric", day: "numeric", timeZone: "UTC" });
+      const rows = g.members.map((m) => ({ m, have: new Set(m.days || []) }))
+        .sort((a, b) => b.have.size - a.have.size || a.m.name.localeCompare(b.m.name));
+      const cols = `minmax(130px, 200px) repeat(${shown.length}, minmax(18px, 40px)) 52px`;
+      view.append(el("div", { class: "panel", style: "margin-top:18px" }, [
+        el("div", { class: "hd" }, [el("span", { text: "Attendance" }),
+          el("span", { class: "sub", text: `the ${days.length} latest days with logs${shown.length < days.length ? ` (the last ${shown.length} shown)` : ""}` })]),
+        el("div", { class: "bd at-wrap" }, [
+          el("div", { class: "at-row at-head", style: `grid-template-columns:${cols}` }, [el("span", { text: "Member" }),
+            ...shown.map((d) => el("span", { class: "at-d", text: fmt(d) })), el("span", { class: "n", text: "Days" })]),
+          ...rows.map(({ m, have }) => el("div", { class: "at-row", style: `grid-template-columns:${cols}` }, [
+            el("a", { class: "at-nm", href: charHref(g.server, m.name), style: ccStyle(m.class) || null }, [classBadge(m.class, ABBR[m.cls]), el("span", { text: m.name })]),
+            ...shown.map((d) => el("span", { class: "at-c" + (have.has(d) ? " on" : ""), title: `${m.name} · ${fmt(d)}: ${have.has(d) ? "in a log" : "not seen"}`,
+              "aria-label": have.has(d) ? "present" : "absent" }, [have.has(d) ? "✓" : ""])),
+            el("span", { class: "n", text: `${Math.round((100 * have.size) / days.length)}%`, title: `${have.size} of ${days.length} days` })])),
+          el("p", { class: "note", text: "A day counts when the member is in any of the legion's public logs that day (UTC). Members who took their names off aren't shown." })]),
+      ]));
+    }
+
     if (g.logs.length) view.append(el("div", { class: "panel", style: "margin-top:18px" }, [
       el("div", { class: "hd" }, [el("span", { text: "Logs" }), el("span", { class: "sub", text: "latest first" })]),
       el("div", { class: "bd" }, [el("div", { class: "gl cl-head" }, [
