@@ -423,6 +423,7 @@
           tile("First kill", st.first ? new Date(st.first * 1000).toLocaleDateString() : "—"),
         ]),
         resistBlock(st.resist),
+        wipesBlock(st.wipes_at),
         cls.length ? el("div", { class: "ps-cls" }, [el("h4", { text: "In the kills" }), ...cls.map(([c, n]) =>
           el("div", { class: "ps-row", style: ccStyle(CLS[c] || c) || null }, [
             el("span", { class: "cp-cls" }, [classBadge(CLS[c] || c, INITIAL[c]), el("span", { class: "nm", text: CLS[c] || c })]),
@@ -583,6 +584,25 @@
           el("span", { class: "it" }, [el("span", { class: "pv-k hi" }), "Wins more often"])]),
         el("p", { class: "note", text: "Kills and deaths each player's game counted against foes of that class, over all sessions: small-group "
           + "and ranked fights alike. Few fights make a number rough; hover a cell for the counts." })])]));
+  }
+
+  // Wipe analysis (WCL's): where wipes ended, by the boss's health left in 10% bands, so a wall shows up
+  function wipesBlock(w) {
+    if (!w || !w.length) return null;
+    const bins = Array.from({ length: 10 }, () => []);
+    for (const [hp, secs] of w) bins[Math.min(9, Math.floor((hp ?? 0) / 10))].push(secs);
+    const most = Math.max(...bins.map((b) => b.length)), counts = bins.map((b) => b.length).sort((x, y) => y - x);
+    // a wall: one band with clearly the most (more than the next, and a third of them at least, from 5 wipes)
+    const wall = w.length >= 5 && counts[0] > counts[1] && counts[0] >= w.length / 3 ? bins.findIndex((b) => b.length === most) : -1;
+    return el("div", { class: "pw" }, [
+      el("h4", { text: "Where wipes end" }),
+      el("div", { class: "pw-bars", role: "img", "aria-label": "Wipes by the boss's health left" }, bins.map((b, i) => el("div", { class: "pw-col" + (i === wall ? " wall" : ""),
+        title: `${b.length} wipe${b.length === 1 ? "" : "s"} with ${i * 10}–${i * 10 + 10}% left${b.length ? `, after ${mmss(b.sort((x, y) => x - y)[b.length >> 1])} (median)` : ""}` }, [
+        el("span", { class: "pw-n", text: b.length ? String(b.length) : "" }),
+        el("span", { class: "pw-bar", style: `height:${b.length ? Math.max(4, (b.length / most) * 100) : 0}%` })]))),
+      el("div", { class: "pw-axis" }, Array.from({ length: 10 }, (_, i) => el("span", { text: `${i * 10}%` }))),
+      el("p", { class: "note", text: `The boss's health left when each of the last ${w.length} wipe${w.length === 1 ? "" : "s"} ended.`
+        + (wall >= 0 ? ` Most end with ${wall * 10}–${wall * 10 + 10}% left: the part of the fight to look at.` : "") })]);
   }
 
   // The boss's resistance to strong and perfect hits, as NotMeter estimates it from one player's fight, but pooled

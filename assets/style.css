@@ -1357,3 +1357,13 @@ a.rec-who:hover { text-decoration: none; } a.rec-who:hover .nm { text-decoration
 .ev-help { font-size: 12.5px; color: var(--muted); } .ev-help summary { cursor: pointer; color: var(--accent); }
 .ev-help p { margin: 6px 0; max-width: 760px; } .ev-help code { font-size: 12px; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; color: var(--ink); }
 .ev-sum { font-size: 12.5px; font-variant-numeric: tabular-nums; flex-basis: 100%; }
+
+/* wipe analysis */
+.pw { grid-column: 1 / -1; margin-top: 6px; } .pw h4 { margin: 0 0 8px; }
+.pw-bars { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; height: 90px; align-items: end; }
+.pw-col { display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; height: 100%; }
+.pw-n { text-align: center; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 14px; }
+.pw-bar { display: block; background: color-mix(in oklab, var(--deadly) 60%, var(--panel-2)); border-radius: 4px 4px 0 0; }
+.pw-col.wall .pw-bar { background: var(--deadly); }
+.pw-axis { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; font-size: 10.5px; color: var(--faint); margin-top: 4px; }
+.pw .note { margin: 6px 0 0; }
