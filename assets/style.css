@@ -2384,3 +2384,13 @@ button.up-row:hover { background: var(--panel-2); }
   .pf-mt-arrow { display: none; }
   .pf-mt-row > .pf-mt-it:not(.to) { grid-column: 1 / -1; }
 }
+/* home: Global meta card */
+.mt5 { display: grid; grid-template-columns: 20px minmax(0, 96px) minmax(40px, 1fr) 44px; gap: 8px; align-items: center; padding: 5px 0; color: var(--ink); text-decoration: none; font-size: 13px; }
+.mt5:hover .nm { text-decoration: underline; }
+.mt5 .nm { color: var(--cc, var(--ink)); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt5-bar { height: 6px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
+.mt5-bar i { display: block; height: 100%; background: var(--cc, var(--accent)); opacity: .8; border-radius: 0 4px 4px 0; }
+.mt5 .n { text-align: right; font-variant-numeric: tabular-nums; }
+.mt5-note { margin: 6px 0 0; }
+.sr .lg-cp { min-width: 92px; } .sr .lg-cp b { font-weight: 650; }
+.btn.sm { font-size: 12px; padding: 3px 9px; }

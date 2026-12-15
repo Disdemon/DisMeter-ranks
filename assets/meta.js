@@ -28,7 +28,26 @@
     if (!cls) { body.append(...overview(status, DM)); return; }
     const d = await apiJSON(`v1/meta/${cls}.json`).catch(() => null);
     if (!d) { body.append(el("p", { class: "muted", text: `Not enough ${cls}s read yet: the collector reads a few a minute, every class in turn.` })); return; }
-    body.append(...classPage(d, DM));
+    const names = window.DMProgress ? await DMProgress.serverNames().catch(() => new Map()) : new Map();
+    body.append(...classPage(d, DM, names));
+  }
+
+  // the home page's card: each class's median CP among its strongest
+  function teaser() {
+    const box = el("section", { class: "panel", style: "margin-top:18px", hidden: true });
+    apiJSON("v1/meta.json").then((s) => {
+      const rows = CLASSES.map((c) => [c, (s.classes || {})[c]]).filter(([, k]) => k && k.top && k.top.n).sort((a, b) => b[1].top.median - a[1].top.median);
+      if (!rows.length) return;
+      const hi = rows[0][1].top.median || 1;
+      box.append(el("div", { class: "hd" }, [el("span", { text: "Global meta" }), el("a", { class: "sub", href: "#/meta", text: "By class ›" })]),
+        el("div", { class: "bd" }, rows.map(([c, k]) => el("a", { class: "mt5", href: `#/meta/${c}`, style: ccStyle(c) }, [
+          classIcon(c, "pf-ci"), el("span", { class: "nm", text: c }),
+          el("span", { class: "mt5-bar", title: `median CP of the ${k.top.n} strongest` }, [el("i", { style: `width:${(100 * k.top.median) / hi}%` })]),
+          el("b", { class: "n", text: `${Math.round(k.top.median / 1000)}k` })])).concat(
+          el("p", { class: "muted pf-small mt5-note", text: "Median combat power of each class's strongest on the Global servers" }))));
+      box.hidden = false;
+    }).catch(() => {});
+    return box;
   }
 
   // how far the collector has got
@@ -69,7 +88,7 @@
   }
 
   // one class
-  function classPage(d, DM) {
+  function classPage(d, DM, names) {
     const { pic, gradeColor, SLOT, KIND } = A();
     const med = (v) => { const s = v.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
     const tiles = el("div", { class: "mt-tiles" }, [
@@ -78,7 +97,7 @@
       ["Median item level", n0(med(d.ilvl)), ""], ["Titles", d.titles ? n0(d.titles) : "—", "median collected"]].map(([k, v, s]) =>
       el("div", { class: "mt-tile" }, [el("span", { class: "k", text: k }), el("b", { text: String(v) }), s ? el("span", { class: "s", text: s }) : null])));
     const out = [d.source === "logs" ? el("p", { class: "mt-note", text: "No Global meta read yet for this class: this is the best of DisMeter's own logs instead." }) : null, tiles];
-    out.push(el("div", { class: "pf-two" }, [el("div", {}, [histogram(d, DM), servers(d)]), el("div", {}, [sets(d), boards(d)])]));
+    out.push(el("div", { class: "pf-two" }, [el("div", {}, [histogram(d, DM), servers(d, names)]), el("div", {}, [sets(d), boards(d)])]));
     // gear, slot by slot
     const slots = d.slots.filter((s) => s.items.length);
     out.push(panel("What they wear", [el("div", { class: "mt-gear" }, slots.map((s) => el("div", { class: "mt-slot" }, [
@@ -144,11 +163,11 @@
     return panel("Combat power", [svg], el("span", { class: "pf-hint", text: `${v.length} strongest, by band` }));
   }
 
-  function servers(d) {
+  function servers(d, names) {
     if (!(d.servers || []).length) return null;
     const total = d.servers.reduce((t, s) => t + s[1], 0);
     return panel("Where they play", d.servers.slice(0, 8).map(([sv, c]) => el("div", { class: "mt-line-r" }, [
-      el("span", { class: "nm", text: `Server ${sv}` }), share((100 * c) / total)])), el("span", { class: "pf-hint", text: "share of the strongest" }));
+      el("span", { class: "nm", text: names.get(sv) || `Server ${sv}` }), share((100 * c) / total)])), el("span", { class: "pf-hint", text: "share of the strongest" }));
   }
 
   function sets(d) {
@@ -166,5 +185,5 @@
         el("b", { class: "n", text: `${Math.round(b.open)}` })])])), el("span", { class: "pf-hint", text: "nodes open, median" }));
   }
 
-  window.DMMeta = { viewMeta };
+  window.DMMeta = { viewMeta, teaser };
 })();

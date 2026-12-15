@@ -142,6 +142,7 @@
     side.append(timersPanel());
     if (stars) side.append(starsTeaser(stars));
     side.append(DMProgress.raceTeaser());
+    side.append(DMMeta.teaser());
 
     if (ranked.length) {
       view.append(el("div", { class: "sec-hd" }, [el("h2", { text: "Ranked bosses" }), el("a", { href: "#/rankings", text: "All rankings ›" })]));

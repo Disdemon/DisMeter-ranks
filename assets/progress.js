@@ -201,5 +201,5 @@
   }
   const serverName = async (id) => (await serverNames()).get(+id) || `server ${id}`;
 
-  window.DMProgress = { viewProgress, raceTeaser, placeOf, serverName };
+  window.DMProgress = { viewProgress, raceTeaser, placeOf, serverName, serverNames };
 })();

@@ -1931,6 +1931,10 @@
       DM.tile("Members seen", String(g.members.length)), DM.tile("Logs", String(g.pulls)),
       DM.tile("Kills", String(g.kills)), DM.tile("Bosses killed", String(g.bosses.filter((b) => b.kills).length)),
       DM.tile("Last log", last),
+      ...(() => {  // the members whose armory was looked up: their median CP
+        const cp = g.members.map((m) => m.power).filter(Boolean).sort((a, b) => a - b);
+        return cp.length ? [DM.tile("Median CP", num(cp[Math.floor(cp.length / 2)]), `of ${cp.length} looked up`)] : [];
+      })(),
     ]));
     DMProgress.placeOf(g.server, g.legion).then((p) => {  // its place in the race, when it's in it
       if (!p) return;
@@ -1953,14 +1957,25 @@
         b.fastest ? el("a", { class: "n", href: `#/log/${b.fastest.log}`, text: mmss(b.fastest.secs) }) : el("span", { class: "n", text: "—" }),
       ]))]),
     ]));
+    let byCp = false;
+    const memSub = el("span", { class: "sub", text: "seen in logs, most first" }), memList = el("div", { class: "sr-list" });
     grid.append(el("div", { class: "panel" }, [
-      el("div", { class: "hd" }, [el("span", { text: "Members" }), el("span", { class: "sub", text: "seen in logs, most first" })]),
-      el("div", { class: "bd" }, [el("div", { class: "sr-list" }, g.members.map((m) => el("a", { class: "sr", href: charHref(g.server, m.name) }, [
+      el("div", { class: "hd" }, [el("span", { text: "Members" }), memSub, g.members.some((m) => m.power) ? el("span", { class: "spacer" }) : null,
+        g.members.some((m) => m.power) ? el("button", { class: "btn sm", onclick: (e) => {
+          byCp = !byCp; e.target.textContent = byCp ? "Most logs first" : "Highest CP first"; memSub.textContent = byCp ? "highest CP first" : "seen in logs, most first";
+          memList.replaceChildren(...memRows()); } }, ["Highest CP first"]) : null]),
+      el("div", { class: "bd" }, [memList]),
+    ]));
+    memList.append(...memRows());
+    function memRows() {
+      const ms = byCp ? g.members.slice().sort((a, b) => (b.power || 0) - (a.power || 0) || b.logs - a.logs) : g.members;
+      return ms.map((m) => el("a", { class: "sr", href: charHref(g.server, m.name) }, [
         classBadge(m.class, ABBR[m.cls]), el("span", { class: "nm", text: m.name }),
         el("span", { class: "muted cls", text: m.class || "Unknown class" }), el("span", { class: "spacer" }),
+        m.power ? el("span", { class: "n lg-cp", title: `item level ${num(m.ilvl)}` }, [el("b", { text: num(m.power) }), el("span", { class: "faint", text: " CP" })]) : null,
         el("span", { class: "n", text: `${m.logs} log${m.logs === 1 ? "" : "s"} · ${new Date(m.last * 1000).toLocaleDateString()}` }),
-      ])))]),
-    ]));
+      ]));
+    }
     view.append(grid);
 
     // attendance, as on a Warcraft Logs guild page: each day the legion has logs (UTC days), who of it was in one
