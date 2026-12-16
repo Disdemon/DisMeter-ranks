@@ -2792,3 +2792,16 @@ html.fd-open { overflow: hidden; }
   .fb-bell { grid-column: 3; grid-row: 1; }
   .al-stack { left: 16px; right: 16px; max-width: none; }
 }
+
+/* share cards */
+.sh-btn { display: inline-flex; align-items: center; gap: 6px; }
+.sh-btn svg { width: 15px; height: 15px; display: block; }
+.sh-back { position: fixed; inset: 0; z-index: 95; background: rgb(0 0 0 / .66); display: grid; place-items: center; padding: 16px; backdrop-filter: blur(3px); }
+.sh-box { width: min(880px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 14px; padding: 14px 16px 16px; box-shadow: 0 24px 60px rgb(0 0 0 / .5); }
+.sh-hd { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; font-size: 13px; } .sh-hd .spacer { flex: 1; }
+.sh-img { display: block; width: 100%; height: auto; aspect-ratio: 1200 / 630; border-radius: 10px; border: 1px solid var(--line); }
+.sh-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.btn-acc { font: inherit; font-size: 13px; font-weight: 600; padding: 6px 14px; border-radius: 8px; border: 0; background: var(--accent); color: #111; cursor: pointer; }
+.btn-acc:hover { filter: brightness(1.08); text-decoration: none; }
+.sh-said { font-size: 12.5px; }

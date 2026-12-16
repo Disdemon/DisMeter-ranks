@@ -903,6 +903,18 @@
       el("span", { class: "k", text: "Parse" }), parseEl(pp.all, "All time"), el("span", { class: "m", text: "all time" }),
       pp.week != null ? parseEl(pp.week, "This week") : null, pp.week != null ? el("span", { class: "m", text: "this week" }) : null,
       pp.bracket != null ? bracketEl(pp) : null, pp.bracket != null ? el("span", { class: "m", text: `at ${rangeText(pp.range)} CP` }) : null]));
+    if ((mode === "done" || mode === "healing") && window.DMShare) side.prepend(el("p", { class: "pd-link" }, [DMShare.button(() => {
+      const me = who(log, r.p), list = (log.tables[mode] || []).slice().sort((x, y) => y.amount - x.amount), secs = log.secs || 1;
+      const srv = pl && pl.server != null && typeof srvLabel === "function" ? srvLabel(pl.server) : "";
+      return { file: `dismeter-${slugOf(log.boss.name)}-${slugOf(me.name)}`, card: {
+        boss: log.boss, place: log.place, result: log.result === "kill" ? "Kill" : resText({ result: log.result, hp: null }), secs: log.secs, when: log.start * 1000,
+        name: me.hidden ? "Anonymous" : me.name, cls: CLASSES[me.cls], server: me.hidden ? "" : srv, cp: pl && pl.power,
+        dps: mode === "done" ? r.amount / secs : null, hps: mode === "healing" ? r.amount / secs : null,
+        parse: mode === "done" && pp ? pp.all : null, week: mode === "done" && pp ? pp.week : null,
+        bracket: mode === "done" && pp && pp.bracket != null ? { pct: pp.bracket, range: rangeText(pp.range) } : null,
+        rank: [list.findIndex((x) => x.p === r.p) + 1, list.length],
+        link: `${location.origin}${location.pathname}#/log/${log.id}` } };
+    })]));
     if (mode === "done") {  // compare: with another of the class here, else the next biggest; and with the class's best ranked log
       const done = (log.tables.done || []).slice().sort((x, y) => y.amount - x.amount).filter((x) => x.p !== r.p);
       const me = who(log, r.p), mate = done.find((x) => who(log, x.p).cls === me.cls) || done[0];
@@ -2412,7 +2424,11 @@
       perf.append(el("div", { class: "perfs" }, [
         big(bpa, "Best performance average", `their best parse on each of ${bestP.filter((x) => x != null).length} ranked bosses`),
         mpa != null ? big(mpa, "Median performance average", "their median parse over their logged kills of each boss") : null,
-        el("div", { class: "perf-legend" }, [pzLegend()])]));
+        el("div", { class: "perf-legend" }, [pzLegend()]),
+        window.DMShare ? DMShare.button(() => ({ file: `dismeter-${slugOf(c.name)}`, card: { kind: "profile", name: c.name, cls: c.class || CLASSES[c.cls],
+          server: typeof srvLabel === "function" ? srvLabel(c.server, true) : "", legion: c.legion, cp: (ranked[0] && ranked[0].best.cp) || null, bpa, mpa,
+          bosses: ranked.map((r, i) => ({ npc: r.npc, name: r.name, parse: bestP[i], dps: r.best.dps })).sort((a, b) => (b.parse ?? -1) - (a.parse ?? -1)),
+          link: `${location.origin}${location.pathname}${charHref(c.server, c.name)}` } })) : null]));
     }
     if (ranked.length) perf.append(el("div", { class: "panel", style: "margin-bottom:18px" }, [
       el("div", { class: "hd" }, [el("span", { text: "Ranked runs" }), el("span", { class: "sub", text: "kills sent for the rankings, best of each boss" })]),
