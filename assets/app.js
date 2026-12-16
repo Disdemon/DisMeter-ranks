@@ -45,6 +45,10 @@
     try {
       await Promise.all([loadGameArt(), loadServers()]);  // which game pictures exist, the servers' names (fetched once)
       const head = p[0] || "home";
+      // the names people type or guess, sent to the page that has it
+      const ALIAS = { logs: "bosses", reports: "bosses", raids: "bosses", ranks: "rankings", leaderboard: "rankings", timers: "field",
+        pets: "field/pets", player: "search", characters: "search", database: "db", items: "db", progression: "progress" };
+      if (ALIAS[head]) { location.replace("#/" + [ALIAS[head], ...p.slice(1)].join("/")); return; }
       if (head === "home") await viewHome(view);
       else if (head === "bosses") await viewBosses(view);
       else if (head === "rankings") await viewRankings(view, p[1]);
@@ -71,7 +75,11 @@
       else if (head === "checklist") await DMChecklist.viewChecklist(view);
       else if (head === "market") await DMMarket.viewMarket(view, DM);
       else if (head === "get") viewGet(view);
-      else view.append(el("p", { class: "muted", text: "Page not found." }));
+      else view.append(el("div", { class: "nf" }, [
+        el("h1", { text: "Nothing here" }),
+        el("p", { class: "muted", text: "That link doesn't go to a DisMeter page. Maybe one of these:" }),
+        el("div", { class: "nf-links" }, [["#/rankings", "Rankings"], ["#/bosses", "Logs"], ["#/field", "Field boss timers"], ["#/field/pets", "Pet tracker"],
+          ["#/market", "Market"], ["#/db", "Database"], ["#/", "Home"]].map(([h, t]) => el("a", { class: "seg-b", href: h, text: t })))]));
     } catch (e) {
       view.append(el("p", { class: "muted", text: `Couldn't load that: ${e.message}` }));
     }
@@ -842,6 +850,8 @@
     for (const [c, list] of Object.entries((doc && doc.top) || {})) for (const r of list) if (r.name && (!best || r.dps > best.dps)) { best = r; cls = c; }
     return best ? { ...best, cls } : null;
   }
+  // the part of a difficulty that tells same-named bosses apart: "Conquest [Normal]" -> "Normal", "Stage 4" stays
+  const tierShort = (t) => (t.match(/\[(.+?)\]/) || [])[1] || t;
   function rankTable(ranked, docs) {
     const rows = ranked.map((b, i) => {
       const d = docs[i] || {};
@@ -872,7 +882,9 @@
       count.textContent = `${list.length} of ${rows.length} bosses`;
       body.replaceChildren(...(list.length ? list.map((r) => el("a", { class: "rt-row", href: `#/boss/${r.b.npc}` }, [
         el("span", { class: "rt-boss" }, [bossPic(r.b.npc, "rt-pic") || el("span", { class: "bpic rt-pic none" }),
-          el("span", { class: "rt-nm" }, [el("b", { text: r.name }), el("span", { class: "faint", text: [r.place, r.tier].filter(Boolean).join(" · ") })])]),
+          el("span", { class: "rt-nm" }, [el("b", { text: r.name }),
+            el("span", { class: "rt-nl" }, [r.tier ? el("i", { class: "rt-tier", text: tierShort(r.tier), title: r.tier }) : null,
+              el("span", { class: "faint", text: [r.place, r.tier.replace(/\s*\[.+?\]/, "")].filter(Boolean).join(" · ") })].filter(Boolean))])]),
         el("span", { class: "n", text: num(r.b.fights) }),
         el("span", { class: "n", text: r.b.fastest ? mmss(r.b.fastest) : "—" }),
         r.best ? el("span", { class: "rt-who", style: ccStyle(CLS[r.best.cls] || r.best.cls) || null }, [classBadge(CLS[r.best.cls] || r.best.cls, INITIAL[r.best.cls]),

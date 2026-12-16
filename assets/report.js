@@ -476,7 +476,7 @@
   // how far down the boss got (the bar fills with the progress, coloured by how close it came), length and time.
   // Sortable by order, boss % left or length; past a dozen, the rest behind "Show all". Empty when it was the only one.
   function nightStrip(id) {
-    const box = el("div", { class: "fl", hidden: true });
+    const box = el("div", { class: "fln", hidden: true });
     apiJSON(`v1/logs/${id}/report.json`).then((d) => {
       if (!d || d.pulls.length < 2) return;
       const me = d.pulls.find((p) => p.id === id);

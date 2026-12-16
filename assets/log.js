@@ -1747,17 +1747,24 @@
     }
     function label(g, s, x, y, color, bold, align = "center") {
       g.font = `${bold ? "600 " : ""}11.5px system-ui, sans-serif`; g.textAlign = align;
-      const w = g.measureText(s).width, l = align === "left" ? x : x - w / 2;
+      const w = g.measureText(s).width, l = align === "left" ? x : x - w / 2, y0 = y;
+      let hit = null, first = null;
       for (let k = 0; k < 4; k++) {  // nudge down past any label already there
-        const hit = placed.find((b) => l < b.r && l + w > b.l && y - 11 < b.b && y + 2 > b.t);
+        hit = placed.find((b) => l < b.r && l + w > b.l && y - 11 < b.b && y + 2 > b.t);
         if (!hit) break;
+        if (!first && hit.q != null && queued[hit.q][5] === color && !queued[hit.q][7]) first = hit;  // a name of the same side, not a body
         y = hit.b + 12;
       }
-      placed.push({ l, r: l + w, t: y - 11, b: y + 2 });
-      queued.push([g.font, align, s, x, y, color]);  // drawn last, over every mark and body
+      // still crowded (a group stacked on one spot): no fifth name on top, the first one there counts it as "+1"; a bold one (the boss, a mechanic, you) always shows
+      if (!bold && (hit || y - y0 > 48)) {
+        const near = first || placed.filter((b) => b.q != null && queued[b.q][5] === color && !queued[b.q][7]).sort((a, b) => Math.hypot(a.l - l, a.t - y0) - Math.hypot(b.l - l, b.t - y0))[0];
+        if (near) queued[near.q][6]++; return; }
+      placed.push({ l, r: l + w, t: y - 11, b: y + 2, q: queued.length });
+      queued.push([g.font, align, s, x, y, color, 0, bold]);  // drawn last, over every mark and body
     }
     function flushLabels(g) {
-      for (const [font, align, s, x, y, color] of queued) {
+      for (let [font, align, s, x, y, color, more] of queued) {
+        if (more) s += ` +${more}`;
         g.font = font; g.textAlign = align;
         g.lineWidth = 3; g.strokeStyle = C.surface; g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y);
       }
