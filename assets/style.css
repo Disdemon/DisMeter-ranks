@@ -2744,3 +2744,51 @@ html.fd-open { overflow: hidden; }
 .tm-sched { padding: 0 16px 12px; } .tm-sched:empty { display: none; }
 .tm-sched h4 { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .tm-row.sm { padding-top: 5px; padding-bottom: 5px; }
+
+/* progression: which server group's race */
+.pg-region { display: flex; align-items: center; gap: 8px; margin: -4px 0 14px; font-size: 13px; }
+.gt-tabs { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gt-tabs .tabs { flex: 1 1 auto; }
+
+/* boss alarms: bells, the settings line, banners */
+.bell { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: 8px;
+  background: none; color: var(--faint); cursor: pointer; flex: none; transition: color .15s, background .15s; }
+.bell svg { width: 17px; height: 17px; }
+.bell:hover { color: var(--ink); background: var(--panel-2); }
+.bell.on { color: var(--accent); }
+.bell.on:hover { background: color-mix(in oklab, var(--accent) 14%, transparent); }
+.bell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bell.sm { width: 24px; height: 24px; border-radius: 6px; } .bell.sm svg { width: 15px; height: 15px; }
+.fs-row b { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.fs-row.boss b::before { content: none; }
+.fs-row:not(.boss) .bell:not(.on) { opacity: .55; } .fs-row .bell:hover { opacity: 1; }
+.fb-row { grid-template-columns: 40px minmax(0, 1fr) auto auto; }
+.fb-bell { margin-right: -6px; }
+.tm-row { grid-template-columns: 34px minmax(0, 1fr) auto auto; }
+.tm-row.sm { grid-template-columns: minmax(0, 1fr) auto auto; }
+.tm-row:not(:has(.bell)) { grid-template-columns: 34px minmax(0, 1fr) auto; }
+.tm-row.sm:not(:has(.bell)) { grid-template-columns: minmax(0, 1fr) auto; }
+.al-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; border-bottom: 1px solid var(--line);
+  background: color-mix(in oklab, var(--panel-2) 60%, transparent); font-size: 12.5px; }
+.al-bar .spacer { flex: 1; }
+.al-ic { display: inline-grid; color: var(--accent); } .al-ic svg { width: 16px; height: 16px; }
+.al-count { min-width: 9em; }
+.al-lead { padding: 4px 8px; font-size: 12.5px; }
+.al-snd { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.al-snd input { accent-color: var(--accent); }
+.al-stack { position: fixed; z-index: 90; right: 16px; bottom: 16px; display: grid; gap: 8px; max-width: min(420px, calc(100vw - 32px)); }
+.al-toast { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 14px; border-radius: 12px; border: 1px solid var(--accent);
+  background: var(--panel); color: var(--ink); box-shadow: 0 12px 32px rgb(0 0 0 / .45); font-size: 13.5px; font-weight: 600;
+  animation: al-in .25s ease-out; }
+.al-toast.quiet { border-color: var(--line); font-weight: 500; }
+.al-toast > span:nth-child(2) { flex: 1; }
+.al-x { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.al-x:hover { color: var(--ink); background: var(--panel-2); }
+@keyframes al-in { from { transform: translateY(10px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .al-toast { animation: none; } }
+@media (max-width: 560px) {
+  .fb-row { grid-template-columns: 34px minmax(0, 1fr) auto; }
+  .fb-row .fb-status { grid-row: 2; }
+  .fb-bell { grid-column: 3; grid-row: 1; }
+  .al-stack { left: 16px; right: 16px; max-width: none; }
+}

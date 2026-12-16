@@ -8,15 +8,48 @@
   const serverNames = () => servers || (servers = fetch("assets/game/field.json").then((r) => (r.ok ? r.json() : {}))
     .then((d) => new Map(d.servers || [])).catch(() => new Map()));
 
+  // the race within one server group (NA East, Europe...): its legions, characters and clears, and each boss's first
+  // kill there, worked out from those (a region's "realm first"). Kill counts are the world's only, so they go.
+  function regional(d, r) {
+    if (r === "") return d;
+    const legions = d.legions.filter((L) => inRegion(L.server, r)), characters = (d.characters || []).filter((c) => inRegion(c.server, r));
+    const bosses = d.bosses.map((b) => {
+      const k = String(b.npc);
+      let first = null, firstAny = null, best = null, n = 0;
+      for (const L of legions) {
+        const got = L.bosses[k];
+        if (!got) continue;
+        if (got[0] != null) {
+          n++;
+          if (!first || got[0] < first.start) first = { start: got[0], log: got[1], server: L.server, legion: L.legion };
+        } else if (got[1] != null) best = best == null ? got[1] : Math.min(best, got[1]);
+      }
+      for (const c of characters) {
+        const got = c.bosses[k];
+        if (got && (!firstAny || got[0] < firstAny.start)) firstAny = { start: got[0], log: got[1] };
+      }
+      const killed = !!(first || firstAny);
+      return { ...b, first, firstAny, kills: killed ? 1 : 0, legions: n, best: killed ? null : best, regional: true };
+    });
+    return { ...d, bosses, legions, characters, clears: (d.clears || []).filter((c) => c.server != null && inRegion(c.server, r)), region: r };
+  }
+
   async function viewProgress(view, DM, place) {
-    const [d, names] = await Promise.all([apiJSON("v1/progress.json").catch(() => null), serverNames(), loadLookup()]);
+    const [world, names] = await Promise.all([apiJSON("v1/progress.json").catch(() => null), serverNames(), loadLookup(), loadServers()]);
     const server = (id) => srvLabel(id, true);
     view.append(el("div", { class: "crumbs" }, [el("a", { href: "#/rankings", text: "Rankings" }), document.createTextNode(" › "),
       el("span", { text: "Progression" })]));
     view.append(el("h1", { text: "Progression" }), el("p", { class: "lead", text: "Which legion killed each boss first, and how far "
       + "every legion has got, from DisMeter players' logs. A legion has a pull when at least half the group were its members." }));
-    if (!d || !d.bosses.length) { view.append(el("p", { class: "muted", text: "No logs yet, or this site isn't connected to a DisMeter server." })); return; }
+    if (!world || !world.bosses.length) { view.append(el("p", { class: "muted", text: "No logs yet, or this site isn't connected to a DisMeter server." })); return; }
+    const at = el("div"), body = el("div");
+    view.append(el("div", { class: "pg-region" }, [el("span", { class: "muted", text: "Race in" }), regionSelect(() => show())]), at, body);
+    const show = () => { at.replaceChildren(); body.replaceChildren(); race(at, body, regional(world, regionPref.get()), DM, decodeURIComponent(location.hash.split("/")[2] || place || "")); };
+    show();
+  }
 
+  function race(view, body, d, DM, place) {
+    const server = (id) => srvLabel(id, true);
     const places = [...new Set(d.bosses.map((b) => b.place || "Elsewhere"))];
     const pick = { place: places.includes(place) ? place : "" };
     const killed = d.bosses.filter((b) => b.kills);
@@ -25,15 +58,13 @@
     view.append(el("div", { class: "tiles pg-tiles" }, [
       DM.tile("Bosses killed", `${killed.length} of ${d.bosses.length}`),
       DM.tile("Legions racing", String(d.legions.length)),
-      DM.tile("Latest first kill", latest ? latest.name : "—", latest ? `${latest.first ? latest.first.legion : "a pick-up group"} · ${day(firstOf(latest).start)}` : ""),
+      DM.tile(d.region ? `Latest ${groupOf(d.region * 100).name} first` : "Latest first kill", latest ? latest.name : "—", latest ? `${latest.first ? latest.first.legion : "a pick-up group"} · ${day(firstOf(latest).start)}` : ""),
     ]));
 
-    const body = el("div");
     const draw = () => {
       history.replaceState(null, "", `#/progress${pick.place ? "/" + encodeURIComponent(pick.place) : ""}`);
       body.replaceChildren(racePanel(d, pick, places, server, draw), playersPanel(d, pick, server, DM), speedPanel(d, pick, server, DM), firstsPanel(d, pick, server));
     };
-    view.append(body);
     draw();
   }
 
@@ -168,9 +199,9 @@
           el("span", { class: "muted", text: ` · ${server(b.first.server)}` })])
           : el("span", { class: "muted", text: b.kills ? "First: a pick-up group" : b.best != null ? `Not killed yet · best wipe ${b.best}% left` : "Not killed yet" }),
         el("span", { class: "muted pg-meta" }, [(b.first || b.firstAny) ? el("a", { href: `#/log/${(b.first || b.firstAny).log}`, text: day((b.first || b.firstAny).start) }) : null,
-          b.kills ? document.createTextNode(`${b.first || b.firstAny ? " · " : ""}${b.kills} kill${b.kills === 1 ? "" : "s"}${b.legions ? ` · ${b.legions} legion${b.legions === 1 ? "" : "s"}` : ""}`) : null]),
+          b.kills && !b.regional ? document.createTextNode(`${b.first || b.firstAny ? " · " : ""}${b.kills} kill${b.kills === 1 ? "" : "s"}${b.legions ? ` · ${b.legions} legion${b.legions === 1 ? "" : "s"}` : ""}`) : null]),
       ])]);
-    return el("section", { class: "panel rp-sp" }, [el("div", { class: "hd" }, [el("span", { text: "First kills" }), el("span", { class: "sub", text: "on record" })]),
+    return el("section", { class: "panel rp-sp" }, [el("div", { class: "hd" }, [el("span", { text: "First kills" }), el("span", { class: "sub", text: d.region ? `on ${groupOf(d.region * 100).name} servers` : "on record" })]),
       el("div", { class: "bd" }, [...groups].map(([place, list]) => el("div", { class: "pg-group" }, [el("h3", { class: "rp-h3", text: place }),
         el("div", { class: "pg-firsts" }, list.map(card))])))]);
   }
@@ -178,11 +209,12 @@
   // the home page's: the top five legions, each with bosses killed and a bar of them; fills itself in
   function raceTeaser() {
     const box = el("section", { class: "panel", style: "margin-top:18px", hidden: true });
-    Promise.all([apiJSON("v1/progress.json"), serverNames()]).then(([d, names]) => {
-      if (!d || !d.legions.length) return;
+    Promise.all([apiJSON("v1/progress.json"), serverNames(), loadServers()]).then(([d, names]) => {
+      const r = regionPref.get(), legions = d ? d.legions.filter((L) => inRegion(L.server, r)) : [];  // the chosen region's race
+      if (!legions.length) return;
       const all = d.bosses.length;
-      box.append(el("div", { class: "hd" }, [el("span", { text: "Legion race" }), el("a", { class: "sub", href: "#/progress", text: "Progression ›" })]),
-        el("div", { class: "bd" }, d.legions.slice(0, 5).map((L, i) => el("a", { class: "pg5", href: DMLog.legionHref(L.server, L.legion) }, [
+      box.append(el("div", { class: "hd" }, [el("span", { text: r === "" ? "Legion race" : `Legion race · ${groupOf(r * 100).name}` }), el("a", { class: "sub", href: "#/progress", text: "Progression ›" })]),
+        el("div", { class: "bd" }, legions.slice(0, 5).map((L, i) => el("a", { class: "pg5", href: DMLog.legionHref(L.server, L.legion) }, [
           el("span", { class: "r", text: String(i + 1) }),
           el("span", { class: "pg5-who" }, [el("b", { text: L.legion }), el("span", { class: "muted", text: srvLabel(L.server) })]),
           el("span", { class: "pg5-bar", title: `${L.kills} of ${all} bosses killed` }, [el("span", { style: `width:${(L.kills / (all || 1)) * 100}%` })]),

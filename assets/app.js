@@ -256,7 +256,8 @@
         el("span", { class: "tm-nm" }, [el("b", { text: x.name }), el("span", { class: "faint", text: x.when })]),
         x.on ? el("span", { class: "fb-st up" }, [el("span", { class: "dot", "aria-hidden": "true", text: "●" }), "On now"])
           : el("span", { class: "fb-st due" }, [el("span", { class: "dot", "aria-hidden": "true", text: "◷" }),
-            x.next.start - now >= 86400e3 ? `${Math.floor((x.next.start - now) / 86400e3)}d ${Math.floor(((x.next.start - now) % 86400e3) / 3600e3)}h` : DMField.left((x.next.start - now) / 1000)])])));
+            x.next.start - now >= 86400e3 ? `${Math.floor((x.next.start - now) / 86400e3)}d ${Math.floor(((x.next.start - now) % 86400e3) / 3600e3)}h` : DMField.left((x.next.start - now) / 1000)]),
+        window.DMAlarms ? DMAlarms.bell(`ev:${x.id}`, x.name, "sm") : null])));
     }
     function draw() {
       if (!panel.isConnected && timer) { clearInterval(timer); return; }
@@ -270,6 +271,7 @@
         el("span", { class: "tm-nm" }, [el("b", { text: r.name }), el("span", { class: "faint", text: r.where })]),
         r.up ? el("span", { class: "fb-st up" }, [el("span", { class: "dot", "aria-hidden": "true", text: "●" }), "Up"])
           : el("span", { class: "fb-st due" }, [el("span", { class: "dot", "aria-hidden": "true", text: "◷" }), DMField.left((r.at - now) / 1000)]),
+        window.DMAlarms ? DMAlarms.bell(`fb:${r.code}`, r.name, "sm") : null,
       ])) : [el("p", { class: "muted", text: "No live times for this server yet: they come from DisMeter players out in the field." })]));
     }
     DMField.summary().then((s) => {

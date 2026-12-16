@@ -28,3 +28,13 @@ async function fresh(req) {
   try { const r = await fetch(req); if (r.ok) cache.put(req, r.clone()); return r; }
   catch (err) { const hit = await cache.match(req); if (hit) return hit; throw err; }
 }
+// a boss alarm's notification (assets/alarms.js): clicking it brings a DisMeter tab forward, else opens one
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || "#/field", self.registration.scope).href;
+  e.waitUntil((async () => {
+    const tabs = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const t of tabs) if (t.url.startsWith(self.registration.scope)) { await t.focus(); if ("navigate" in t) t.navigate(url).catch(() => {}); return; }
+    await self.clients.openWindow(url);
+  })());
+});

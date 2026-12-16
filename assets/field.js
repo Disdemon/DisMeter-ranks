@@ -170,12 +170,13 @@
     function drawSched() {
       const now = Date.now(), rows = timetable(regionOf(server), now);
       const row = (x) => el("div", { class: "fs-row" + (x.on ? " on" : "") + (x.boss ? " boss" : "") }, [
-        el("b", { text: x.name }), el("span", { class: "muted fs-when", text: x.when }),
+        el("b", {}, [window.DMAlarms && x.id !== "market" ? DMAlarms.bell(`ev:${x.id}`, x.name, "sm") : null, x.name]), el("span", { class: "muted fs-when", text: x.when }),
         x.on ? el("span", { class: "fs-st on", "data-end": x.on.end }, [el("span", { class: "dot", text: "●" }), `On now · ends in ${left((x.on.end - now) / 1000)}`])
           : el("span", { class: "fs-st", "data-at": x.next.start }, [`in ${until((x.next.start - now) / 1000)}`]),
         el("span", { class: "fs-at", text: x.next ? `${x.next.start - now > 20 * 3600e3 ? fmtDay(x.next.start) + " " : ""}${fmtAt(x.next.start)}` : "" })]);
       sched.replaceChildren(el("div", { class: "hd" }, [el("span", { text: "On a schedule" }),
         el("span", { class: "sub", text: `${regionOf(server).name}'s clock · the times the client keeps; bosses first` })]),
+        window.DMAlarms ? DMAlarms.controls() : null,
         el("div", { class: "fs-grid" }, [...rows.filter((x) => x.boss), ...rows.filter((x) => !x.boss)].map(row)));
     }
     const petsBox = el("div", { hidden: "" });
@@ -254,6 +255,7 @@
               pet ? el("a", { class: "fb-pet", href: `#/field/pet/${pet[0]}`, title: `Gives the pet ${pet[1]}` },
                 [petPic(pet[0], pet[5], "petpic sm"), `Pet: ${pet[1]}`]) : null]),
             st,
+            window.DMAlarms ? DMAlarms.bell(`fb:${b[0]}`, b[3], "fb-bell") : null,
           ]));
         }
         board.append(el("section", { class: "panel fb-map" }, [
@@ -416,5 +418,11 @@
     })());
   }
 
-  window.DMField = { viewField, summary, ago, left, at, timetable, regionOf, REGIONS };
+  // the group of the server you picked (or guessed from this PC's time zone), without loading field.json
+  function myRegion() {
+    const s = +localStorage.getItem(SERVER_KEY) || 0;
+    return s ? regionOf(s) : REGIONS.find((r) => r.d === guessRegion()) || REGIONS[0];
+  }
+
+  window.DMField = { viewField, summary, ago, left, until, at, timetable, happenings, regionOf, myRegion, REGIONS, EVENTS };
 })();

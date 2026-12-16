@@ -381,7 +381,7 @@
     view.append(el("h1", { text: "Gear" }),
       el("p", { class: "lead", text: "The best-geared characters by item level, from NCSoft's character pages: every character in the public "
         + "logs someone has looked up, and the top players of every build. Open one for their armory." }));
-    const d = await apiJSON("v1/armory/top.json").catch(() => null);
+    const [d] = await Promise.all([apiJSON("v1/armory/top.json").catch(() => null), loadServers()]);
     if (!d || !(d.all || []).length) { view.append(el("p", { class: "muted", text: "Nobody looked up yet, or this site isn't connected to a DisMeter server." })); return; }
     const classes = Object.keys(d.classes || {}).sort();
     let cls = classes.includes(clsArg) ? clsArg : "", shown = 50;
@@ -391,15 +391,16 @@
       c ? [classIcon(c), el("span", { text: c })] : [el("span", { text: "Every class" })])));
     const draw = () => {
       for (const t of tabs.children) t.classList.toggle("on", t.dataset.c === cls);
-      const rows = cls ? d.classes[cls] || [] : d.all;
+      const region = regionPref.get(), rows = (cls ? d.classes[cls] || [] : d.all).filter((r) => inRegion(r.server, region));
       const topI = rows.length ? rows[0].ilvl : 1, low = rows.length ? Math.min(...rows.map((r) => r.ilvl)) * 0.98 : 0;
       body.replaceChildren(el("div", { class: "gt" }, [
         el("div", { class: "gt-row gt-head" }, [el("span"), el("span", { text: "Character" }), el("span", { class: "n", text: "Item level" }), el("span", { class: "gt-bar" }),
           el("span", { class: "n", text: "Combat power" }), el("span", { class: "n gt-when", text: "Looked up" })]),
+        ...(rows.length ? [] : [el("p", { class: "muted", style: "padding:10px 0", text: "Nobody on these servers looked up yet." })]),
         ...rows.slice(0, shown).map((r, i) => el("a", { class: "gt-row", href: DMLog.charHref(r.server, r.name), style: ccStyle(r.class) || null }, [
           el("span", { class: "r", text: String(i + 1) }),
           el("span", { class: "gt-who" }, [r.class ? classIcon(r.class, "gt-ic") : null, el("span", { class: "nm", text: r.name }),
-            el("span", { class: "muted", text: `${r.class ? r.class + " · " : ""}${r.server}` })]),
+            el("span", { class: "muted", text: `${r.class ? r.class + " · " : ""}${srvLabel(r.server)}` })]),
           el("span", { class: "n b", text: num(r.ilvl) }),
           el("span", { class: "lb-track gt-bar" }, [el("span", { class: "lb-fill", style: `width:${Math.max(3, ((r.ilvl - low) / (topI - low || 1)) * 100)}%` })]),
           el("span", { class: "n", text: r.power ? num(r.power) : "—" }),
@@ -408,7 +409,7 @@
         el("p", { class: "note", text: `${num(d.characters)} characters looked up in all. Only characters in the public logs, and names their players `
           + "haven't hidden; each as of their latest lookup." }));
     };
-    view.append(el("section", { class: "panel" }, [el("div", { class: "bd tabs-bd" }, [tabs]), body]));
+    view.append(el("section", { class: "panel" }, [el("div", { class: "bd tabs-bd gt-tabs" }, [tabs, regionSelect(() => { shown = 50; draw(); })]), body]));
     draw();
   }
 
