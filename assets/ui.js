@@ -68,6 +68,21 @@
   const loadBosses = () => bossIndex().then((all) => { bosses = all.filter((b) => b.name).map((b) => ({ kind: "Boss", h: `#/boss/${b.npc}`, title: b.name,
     sub: [b.where, b.fights ? `${b.fights} ranked kills` : ""].filter(Boolean).join(" · "), npc: b.npc })); }).catch(() => {});
 
+  // the Field page's own data: pets (to the pet, with where it's found) and field bosses (to the timers), read once
+  let world = [];
+  const loadWorld = () => fetch("assets/game/field.json").then((r) => r.json()).then((d) => {
+    const maps = d.maps || {};
+    world = [...d.pets.map((p) => ({ kind: "Pet", h: `#/field/pet/${p[0]}`, title: p[1], pic: p[5] ? `assets/game/pet/${p[0]}.webp` : null,
+      sub: [p[2] + " pet", p[4].length ? p[4].map((w) => maps[w[0]] || w[0]).filter((x, i, a) => a.indexOf(x) === i).join(", ") : ""].filter(Boolean).join(" · "),
+      also: p[4].map((w) => w[1]).join(" ") })),
+    ...d.bosses.map((b) => ({ kind: "Field boss", h: "#/field", title: b[3], sub: `${maps[b[2]] || ""} · timers`, npc: b[1] }))];
+  }).catch(() => {});
+  const CLASS_NAMES = ["Gladiator", "Templar", "Assassin", "Ranger", "Sorcerer", "Spiritmaster", "Cleric", "Chanter", "Brawler"];
+  const classes = CLASS_NAMES.flatMap((c) => [
+    { kind: "Class", h: `#/meta/${c}`, title: `${c} meta`, sub: "what the strongest wear and use", cls: c },
+    { kind: "Class", h: `#/daevanion/${c}`, title: `${c} Daevanion planner`, sub: "plan the boards", cls: c },
+    { kind: "Class", h: `#/rankings/allstars`, title: `${c} all stars`, sub: "points over every ranked boss", cls: c }]);
+
   // how well a query fits a text: a word start beats the middle, in order beats scattered; 0 is no fit
   function fit(q, text) {
     const t = text.toLocaleLowerCase();
@@ -105,15 +120,17 @@
       title: f.name, sub: [f.cls, typeof srvLabel === "function" ? srvLabel(f.server) : ""].filter(Boolean).join(" · ") }));
     if (!q) found = [...mine.slice(0, 4), ...recent().map((x) => ({ kind: "Recent", h: x.h, title: x.title, sub: "" })), ...pages().slice(0, 6)];
     else {
-      found = [...mine, ...pages(), ...bosses].map((x) => ({ x, s: Math.max(fit(q, x.title), fit(q, x.sub || "") * .5) })).filter((r) => r.s > 0)
-        .sort((a, b) => b.s - a.s).slice(0, 9).map((r) => r.x);
+      found = [...mine, ...pages(), ...bosses, ...classes, ...world].map((x) => ({ x, s: Math.max(fit(q, x.title), fit(q, x.sub || "") * .5, fit(q, x.also || "") * .4) }))
+        .filter((r) => r.s > (q.length > 2 ? 20 : 0)).sort((a, b) => b.s - a.s).slice(0, 10).map((r) => r.x);
       if (/^[0-9a-f]{12}$/i.test(raw)) found.unshift({ kind: "Log", h: `#/log/${raw.toLowerCase()}`, title: `Open log ${raw.toLowerCase()}`, sub: "" });
-      found.push({ kind: "Search", h: `#/search/${encodeURIComponent(raw)}`, title: `Find “${raw}”`, sub: "a character or legion, by name" });
+      found.push({ kind: "Search", h: `#/search/${encodeURIComponent(raw)}`, title: `Find “${raw}”`, sub: "a character or legion, by name" },
+        { kind: "Database", h: `#/db/search/${encodeURIComponent(raw)}`, title: `“${raw}” in the game database`, sub: "skills, items, dungeons" });
     }
     items = found; cur = 0;
     list.replaceChildren(...items.map((x, i) => el("a", { class: "fd-it", href: x.h, role: "option", id: `fd-${i}`, "aria-selected": String(i === cur),
       onclick: (e) => { e.preventDefault(); go(x); }, onpointermove: () => { if (cur !== i) { cur = i; mark(); } } }, [
-      x.kind === "Boss" ? bossPic(x.npc, "fd-pic") : el("span", { class: "fd-k", text: x.kind }),
+      (x.kind === "Boss" || x.kind === "Field boss") && x.npc && bossPic(x.npc, "fd-pic") || (x.pic ? el("img", { class: "fd-pic", src: x.pic, alt: "", loading: "lazy" }) : null)
+        || (x.cls ? classIcon(x.cls, "fd-pic fd-ci") : null) || el("span", { class: "fd-k", text: x.kind }),
       el("span", { class: "fd-t" }, [el("b", { text: x.title }), x.sub ? el("span", { text: x.sub }) : null])])));
     if (!items.length) list.append(el("p", { class: "muted fd-none", text: "Nothing found." }));
     mark();
@@ -131,6 +148,7 @@
     box.hidden = false; document.documentElement.classList.add("fd-open");
     input.value = q; draw(); input.focus();
     if (!bosses.length) loadBosses().then(() => { if (!box.hidden) draw(); });
+    if (!world.length) loadWorld().then(() => { if (!box.hidden) draw(); });
   }
   function closeFinder() {
     if (!box || box.hidden) return;

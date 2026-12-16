@@ -3049,3 +3049,9 @@ html.fd-open { overflow: hidden; }
   .home-main > .home-late { order: 3; }
   .home-main .sec-hd { margin-top: 8px; } .home-main .home-bosses { margin-top: -6px; }
 }
+/* field boss maps flow in columns (a long map beside short ones, no gap under the short ones) */
+.fb-board { display: block; columns: 2 420px; column-gap: 14px; }
+.fb-board > .fb-map { break-inside: avoid; margin: 0 0 14px; display: block; width: 100%; }
+.fb-board > :not(.fb-map) { column-span: all; }
+.fd-ci { width: 54px; height: 26px; }
+img.fd-pic[src*="/pet/"] { object-fit: contain; background: var(--panel-2); }
