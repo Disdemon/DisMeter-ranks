@@ -3034,3 +3034,18 @@ html.fd-open { overflow: hidden; }
 .hb-flag.aim { color: var(--muted); border-color: var(--line); }
 .hb-row > :first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); padding-right: 6px; }
 @media (max-width: 720px) { .hb-row { grid-template-columns: minmax(130px, 1fr) repeat(var(--n), 34px) 56px 40px; } }
+/* the home page's main column: the race and the meta side by side, then the ranked bosses */
+.home-main > * + * { margin-top: 18px; }
+.home-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 18px; align-items: start; }
+.home-pair > [hidden] { display: none; }
+.home-main .sec-hd { margin: 26px 0 0; }
+.home-main .home-bosses { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); margin-top: 12px; }
+/* one column: the live fights and timers right after the logs, the race, meta and bosses after them */
+@media (max-width: 1080px) {
+  .home { display: flex; flex-direction: column; gap: 18px; }
+  .home-main { display: contents; }
+  .home-main > * + * { margin-top: 0; }
+  .home-side { order: 2; }
+  .home-main > .home-late { order: 3; }
+  .home-main .sec-hd { margin-top: 8px; } .home-main .home-bosses { margin-top: -6px; }
+}

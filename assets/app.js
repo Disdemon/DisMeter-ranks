@@ -190,12 +190,14 @@
     side.append(timersPanel());
     if (localStorage.getItem("dm-check")) { const ck = DMChecklist.teaser(); if (ck) side.append(ck); }
     if (stars) side.append(starsTeaser(stars));
-    side.append(DMProgress.raceTeaser());
-    side.append(DMMeta.teaser());
-
+    // the main column carries the rest, so the two columns end near each other: the race and the meta side by side,
+    // then the ranked bosses
+    const pair = el("div", { class: "home-pair home-late" }, [DMProgress.raceTeaser(), DMMeta.teaser()]);
+    for (const c of pair.children) c.style.marginTop = "0";
+    main.append(pair);
     if (ranked.length) {
-      view.append(el("div", { class: "sec-hd" }, [el("h2", { text: "Ranked bosses" }), el("a", { href: "#/rankings", text: "All rankings ›" })]));
-      view.append(el("div", { class: "boss-cards" }, ranked.slice(0, 8).map((b) => bossCard({ ...b, name: b.name || `Boss ${b.npc}` }))));
+      main.append(el("div", { class: "sec-hd home-late" }, [el("h2", { text: "Ranked bosses" }), el("a", { href: "#/rankings", text: "All rankings ›" })]),
+        el("div", { class: "boss-cards home-bosses home-late" }, ranked.slice(0, 6).map((b) => bossCard({ ...b, name: b.name || `Boss ${b.npc}` }))));
     }
   }
 
