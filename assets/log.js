@@ -282,7 +282,7 @@
               el("span", { class: "nm", text: c.name || `Skill ${c.skill}` }),
               el("span", { class: "hp", title: "The boss's health when it began the cast", text: raw && raw[4] >= 0 ? `${(raw[4] / 10).toFixed(1)}% HP` : "" }),
               el("span", { class: "s", text: c.secs ? `${c.secs.toFixed(1)}s cast` : "instant" })]);
-          }) : [el("p", { class: "muted", text: "No boss casts in this part." })])]), staggerPanel(log)];
+          }) : [el("p", { class: "muted", text: "No boss casts in this part." })])]), hitByPanel(log), staggerPanel(log)];
       }
       if (v === "events") {
         if (!rp) return [el("p", { class: "muted", text: "Couldn't load the replay." })];
@@ -386,6 +386,48 @@
   }
 
   // stagger windows (who filled the break bar, who hit hardest while the boss was down) and guard skills
+  // WCL's "damage taken by ability" turned on its side: each enemy ability against each player, how many times it hit
+  // them and for how much. Where some were hit and others weren't, it could be dodged: marked, the mechanic to learn.
+  function hitByPanel(log) {
+    const rows = (log.tables.taken || []).filter((r) => r.p != null && log.players[r.p]);
+    if (!rows.length) return null;
+    const by = new Map();
+    for (const r of rows) for (const k of r.skills || []) {
+      if (!k.hits && !k.amount) continue;
+      const a = by.get(k.skill) || by.set(k.skill, { skill: k.skill, name: k.name || `Skill ${k.skill}`, total: 0, hits: 0, on: new Map() }).get(k.skill);
+      a.total += k.amount || 0; a.hits += k.hits || 0; a.on.set(r.p, { hits: k.hits || 0, amount: k.amount || 0 });
+    }
+    const list = [...by.values()].sort((a, b) => b.total - a.total).slice(0, 20);
+    if (!list.length) return null;
+    const people = rows.map((r) => r.p).sort((a, b) => (log.players[a].cls - log.players[b].cls) || a - b);
+    const kk = (v) => v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}K` : String(Math.round(v));
+    // one player alone: a tank's blows or a targeted cast, not something the rest dodged
+    const dodged = (a) => a.on.size >= 2 && a.on.size < people.length, aimed = (a) => a.on.size === 1 && people.length > 2;
+    const head = el("div", { class: "hb-row hb-head", style: `--n:${people.length}` }, [el("span", { text: "Ability" }),
+      ...people.map((p) => { const w = who(log, p); return el("span", { class: "hb-p", title: w.name, style: ccStyle(CLASSES[w.cls]) || null }, [classBadge(CLASSES[w.cls], ABBR[w.cls])]); }),
+      el("span", { class: "n", text: "Damage" }), el("span", { class: "n", text: "Hit" })]);
+    const body = list.map((a) => {
+      const top = Math.max(...[...a.on.values()].map((x) => x.amount), 1);
+      return el("div", { class: "hb-row" + (dodged(a) ? " dodge" : ""), style: `--n:${people.length}` }, [
+        el("span", { class: "hb-nm" }, [skillPic(a.skill, false), el("span", { text: a.name }),
+          dodged(a) ? el("span", { class: "hb-flag", title: "Some were hit and some weren't: likely avoidable", text: "avoidable?" })
+            : aimed(a) ? el("span", { class: "hb-flag aim", title: "Only ever hit one player: aimed at them (a tank's blows, a targeted cast)", text: "targeted" }) : null]),
+        ...people.map((p) => {
+          const x = a.on.get(p), w = who(log, p);
+          return x ? el("span", { class: "hb-c", style: `--h:${(0.15 + 0.85 * x.amount / top).toFixed(2)}`, title: `${w.name}: hit ${x.hits}× for ${num(x.amount)}` }, [String(x.hits)])
+            : el("span", { class: "hb-c none", title: `${w.name}: never hit`, text: "·" });
+        }),
+        el("span", { class: "n b", text: kk(a.total) }),
+        el("span", { class: "n" + (dodged(a) ? " hb-part" : ""), text: `${a.on.size}/${people.length}` })]);
+    });
+    const n = list.filter(dodged).length;
+    return el("div", { class: "panel" }, [
+      el("div", { class: "hd" }, [el("span", { text: "Who got hit" }), el("span", { class: "sub", text: `${list.length} enemy abilit${list.length === 1 ? "y" : "ies"}${n ? ` · ${n} some players avoided` : ""}` })]),
+      el("div", { class: "bd" }, [el("div", { class: "hb-scroll" }, [head, ...body]),
+        el("p", { class: "note", text: "Times each enemy ability hit each player in the pull (a cell's shade: how much it did to them, against the most it did to anyone). "
+          + "Where several were hit and others never were, it could be dodged; one player alone, it was aimed at them." })])]);
+  }
+
   function staggerPanel(log) {
     const st = (log.meter.stagger || []).slice().sort((a, b) => a.at - b.at), guards = (log.meter.guards || []).slice().sort((a, b) => a.at - b.at);
     if (!st.length && !guards.length) return null;
