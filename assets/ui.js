@@ -101,9 +101,11 @@
   function draw() {
     const raw = input.value.trim(), q = raw.toLocaleLowerCase();
     let found;
-    if (!q) found = [...recent().map((x) => ({ kind: "Recent", h: x.h, title: x.title, sub: "" })), ...pages().slice(0, 6)];
+    const mine = (typeof follows !== "undefined" ? follows.list() : []).map((f) => ({ kind: "Following", h: `#/character/${f.server}/${encodeURIComponent(f.name)}`,
+      title: f.name, sub: [f.cls, typeof srvLabel === "function" ? srvLabel(f.server) : ""].filter(Boolean).join(" · ") }));
+    if (!q) found = [...mine.slice(0, 4), ...recent().map((x) => ({ kind: "Recent", h: x.h, title: x.title, sub: "" })), ...pages().slice(0, 6)];
     else {
-      found = [...pages(), ...bosses].map((x) => ({ x, s: Math.max(fit(q, x.title), fit(q, x.sub || "") * .5) })).filter((r) => r.s > 0)
+      found = [...mine, ...pages(), ...bosses].map((x) => ({ x, s: Math.max(fit(q, x.title), fit(q, x.sub || "") * .5) })).filter((r) => r.s > 0)
         .sort((a, b) => b.s - a.s).slice(0, 9).map((r) => r.x);
       if (/^[0-9a-f]{12}$/i.test(raw)) found.unshift({ kind: "Log", h: `#/log/${raw.toLowerCase()}`, title: `Open log ${raw.toLowerCase()}`, sub: "" });
       found.push({ kind: "Search", h: `#/search/${encodeURIComponent(raw)}`, title: `Find “${raw}”`, sub: "a character or legion, by name" });

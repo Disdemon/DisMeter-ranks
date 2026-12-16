@@ -63,6 +63,7 @@
       else if (head === "compare") await DMLog.viewCompare(p[1], p[2], p[3], p[4], DM);
       else if (head === "search") await DMLog.viewSearch(p.slice(1).join("/"), DM);
       else if (head === "field") await DMField.viewField(view);
+      else if (head === "checklist") await DMChecklist.viewChecklist(view);
       else if (head === "market") await DMMarket.viewMarket(view, DM);
       else if (head === "get") viewGet(view);
       else view.append(el("p", { class: "muted", text: "Page not found." }));
@@ -175,12 +176,14 @@
     // left: top of each boss and the latest logs; right: live timers and all stars
     const main = el("div", { class: "home-main" }), side = el("div", { class: "home-side" });
     view.append(el("div", { class: "home" }, [main, side]));
+    if (follows.list().length) main.append(followPanel());
     main.append(topPanel(ranked, docs));
     main.append(latestPanel(logs));
     const lv = DMLive.livePanel();
     DM.cleanup = lv.stop;
     side.append(lv.node);
     side.append(timersPanel());
+    if (localStorage.getItem("dm-check")) { const ck = DMChecklist.teaser(); if (ck) side.append(ck); }
     if (stars) side.append(starsTeaser(stars));
     side.append(DMProgress.raceTeaser());
     side.append(DMMeta.teaser());
@@ -221,6 +224,33 @@
   }
 
   // the latest logs as cards
+  // the characters you follow: each one's latest log (its parse, when a kill) and how many logs they have
+  function followPanel() {
+    const list = follows.list().slice(0, 8);
+    const ago = (t) => { const s = Date.now() / 1000 - t; return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m ago` : s < 86400 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86400)}d ago`; };
+    const rows = list.map((f) => {
+      const row = el("div", { class: "fw-row", style: ccStyle(f.cls) || null }, [
+        el("a", { class: "fw-who", href: DMLog.charHref(f.server, f.name) }, [classBadge(f.cls, INITIAL[f.cls] || (f.cls || "?")[0]),
+          el("span", { class: "fw-tx" }, [el("b", { text: f.name }), el("span", { class: "faint", text: srvLabel(f.server) })])]),
+        el("span", { class: "fw-last muted", text: "…" })]);
+      apiJSON(`v1/characters/${f.server}/${encodeURIComponent(f.name)}.json`).then(async (c) => {
+        const l = c && c.logs && c.logs[0], last = row.lastChild;
+        if (!l) { last.textContent = c ? `${(c.ranked || []).reduce((n, r) => n + r.runs, 0)} ranked runs, no logs yet` : "No public logs"; return; }
+        const heals = (l.hps || 0) > (l.dps || 0);  // a healer's log: their healing, not a damage parse
+        const kill = l.result === "kill", doc = kill && !heals ? await loadRanks(l.boss.npc).catch(() => null) : null;
+        const pz = doc ? parseOf(doc, l.class, l.dps) : null;
+        last.replaceWith(el("a", { class: "fw-last", href: `#/log/${l.id}`, title: "Their latest log" }, [
+          bossPic(l.boss.npc, "fw-pic"), el("span", { class: "fw-tx" }, [el("b", { text: l.boss.name }),
+            el("span", { class: "faint" }, [el("span", { class: "res " + (kill ? "ok" : "bad"), text: DMLog.resText(l) }), ` · ${heals ? `${num(l.hps)} HPS` : `${num(l.dps)} DPS`} · ${ago(l.start)}`])]),
+          pz != null ? parseEl(pz, l.boss.name) : el("span"),
+          el("span", { class: "fw-n faint", text: `${c.pulls} log${c.pulls === 1 ? "" : "s"}` })]));
+      }).catch(() => { row.lastChild.textContent = "Couldn't ask the server"; });
+      return row;
+    });
+    return el("section", { class: "panel fw" }, [el("div", { class: "hd" }, [el("span", { text: "Your characters" }),
+      el("span", { class: "sub", text: "the ones you follow · ☆ on any character page" })]), el("div", { class: "bd" }, rows)]);
+  }
+
   function latestPanel(logs) {
     const cards = logs.slice(0, 6).map((l) => {
       const kill = l.result === "kill";

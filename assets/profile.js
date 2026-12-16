@@ -593,7 +593,7 @@
     } }, ["↻ Refresh"]);
     if (age() < REFRESH) { refresh.disabled = true; refresh.title = `Looked up ${H().ago(a.fetched)}: it can be looked up again in ${Math.ceil((REFRESH - age()) / 60)} min`; }
     else refresh.title = "Look them up again on NCSoft's character page";
-    const acts = el("div", { class: "pf-acts" }, [refresh]);
+    const acts = el("div", { class: "pf-acts" }, [followBtn(server, a.name || name, a.class, "pf-act"), refresh]);
     const page = el("div", { class: "pf" }, [hero(a, parts.c, parts), el("div", { class: "pf-tabrow" }, [bar, acts]), pane]);
     parts.head.replaceWith(page);
     if (parts.perf) parts.perf.remove();  // shown under "Raids & logs" only

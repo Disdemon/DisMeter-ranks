@@ -938,10 +938,78 @@
     }
     const lv = skillLevels(pl && pl.skillLevels);
     if (lv) side.append(el("h4", { text: "Skill levels seen" }), lv);
+    if (mode === "done") { const slot = el("div"); box.append(slot);
+      insights(log, r).then((x) => { if (x) slot.replaceWith(x); else slot.remove(); }).catch(() => slot.remove()); }
     box.append(el("div", { class: "pd-grid" }, [left, side]));
     const tl = skillTimeline(log, r, skills);
     if (tl) box.append(el("h4", { class: "tl-hd", text: "Timeline" }), tl);
     return box;
+  }
+
+  // Insights: what to work on, from this pull against the best of the class on this boss: the ranked kills' DPS
+  // spread (what a better parse takes), the top players' skill shares (the builds), and the class's best ranked log
+  // (active time, back attacks, crits). Each line says what, by how much, and what the best did.
+  async function insights(log, r) {
+    const me = who(log, r.p), cls = CLASSES[me.cls];
+    if (!cls) return null;
+    const secs = log.secs || 1, dps = r.amount / secs, pp = log.parses && log.parses[r.p];
+    const kill = log.result === "kill", doc = log.ranksDoc;
+    const g = doc && (doc.groups || []).find((x) => x.cls === cls && x.cp === null && x.period === "all");
+    const best = doc && ((doc.top || {})[cls] || []).find((x) => x.log && x.name);
+    const [build, top] = await Promise.all([
+      apiJSON(`v1/builds/${log.boss.npc}/${cls}.json`).catch(() => null),
+      best && !(best.log === log.id && best.name === me.name) ? apiJSON(`v1/logs/${best.log}.json.gz`).catch(() => null) : null]);
+    let tr = null, tsecs = 1;  // the best player's row in their log
+    if (top) { const tp = Object.entries(top.players || {}).find(([, x]) => x.name === best.name); tsecs = top.secs || 1;
+      if (tp) tr = (top.tables.done || []).find((x) => String(x.p) === tp[0]); }
+    const out = [];  // [level: "good" | "warn" | "bad" | "info", title, detail]
+    const pc = (a, b) => (b ? (100 * a) / b : 0);
+    // the parse: what the next tier takes
+    if (kill && g && g.p && pp && pp.all != null && pp.all < 99) {
+      const goal = pp.all < 50 ? 50 : pp.all < 75 ? 75 : pp.all < 95 ? 95 : 99, need = g.p[goal];
+      if (need > dps) out.push(["info", `${num(need - dps)} more DPS for a ${goal} parse`, `You did ${num(dps)} DPS (a ${pp.all}). The ${goal}th percentile of ranked ${cls} kills here is ${num(need)}: +${pc(need - dps, dps).toFixed(1)}%.`]);
+    } else if (kill && pp && pp.all >= 99) out.push(["good", `A ${pp.all} parse`, `Among the very best ${cls} kills of ${log.boss.name}.`]);
+    // active time
+    const died = (log.deaths || []).filter((x) => x.p === r.p).map((x) => x.at).sort((a, b) => a - b)[0];
+    const alive = died != null ? Math.max(1, died) : secs;  // dead time is the death's to answer for, not idling
+    const act = Math.min(100, pc(r.active, alive)), tact = tr ? pc(tr.active, tsecs) : null;
+    if (act < 88 || (tact != null && tact - act > 6)) out.push([act < 75 ? "bad" : "warn", `Active ${act.toFixed(0)}% of ${died != null ? "the time alive" : "the fight"}`,
+      `${Math.max(0, Math.round(alive - r.active))} s without dealing damage.${tact != null ? ` ${best.name}, the top ranked ${cls}, was active ${tact.toFixed(0)}%.` : ""} Keep casting through movement and mechanics where you can.`]);
+    else if (act >= 95) out.push(["good", `Active ${act.toFixed(0)}% of ${died != null ? "the time alive" : "the fight"}`, "Almost no time without damage."]);
+    // back attacks and crits against the best
+    if (tr) {
+      const back = pc(r.back, r.hits), tback = pc(tr.back, tr.hits);
+      if (tback - back > 10) out.push(["warn", `Back attacks: ${back.toFixed(0)}% of hits`, `${best.name} landed ${tback.toFixed(0)}% from behind. Positioning behind the boss is free damage.`]);
+      const crit = pc(r.crits, r.hits), tcrit = pc(tr.crits, tr.hits);
+      if (tcrit - crit > 8) out.push(["warn", `Crit rate: ${crit.toFixed(0)}%`, `${best.name} crit ${tcrit.toFixed(0)}% of hits. Critical Hit lines and stones are worth a look (the Builds page lists what the best carry).`]);
+    }
+    // skills: what the best lean on that you barely used, and the reverse
+    if (build && (build.skills || []).length) {
+      const mine = new Map((r.skills || []).map((x) => [Math.floor(x.skill / 10000), pc(x.amount, r.amount)]));
+      const theirs = build.skills.filter((x) => x.share >= 6 && x.used >= Math.max(1, build.players / 2));
+      for (const x of theirs.slice(0, 6)) {
+        const m = mine.get(Math.floor(x.skill / 10000)) || 0;
+        if (m < x.share / 2) out.push([m ? "warn" : "bad", `${x.name}: ${m.toFixed(1)}% of your damage`,
+          `${build.players === 1 ? `The top ${cls} here gets` : `The top ${build.players} ${cls}s here get`} ${x.share}% from it${x.level ? `, at skill level ${x.level}` : ""}.${m ? "" : " You didn't use it."}`]);
+      }
+      const known = new Set(build.skills.map((x) => Math.floor(x.skill / 10000)));
+      const odd = (r.skills || []).filter((x) => pc(x.amount, r.amount) >= 12 && !known.has(Math.floor(x.skill / 10000)));
+      for (const x of odd.slice(0, 2)) out.push(["info", `${x.name || "A skill"}: ${pc(x.amount, r.amount).toFixed(0)}% of your damage`, `The top ${cls}s here don't use it much: check what they take instead on the Builds page.`]);
+    }
+    // deaths
+    for (const d of (log.deaths || []).filter((x) => x.p === r.p)) {
+      const lost = Math.max(0, secs - d.at);
+      out.push(["bad", `Died at ${mmss(d.at)} to ${d.what || d.killer || "something"}`, `${lost > 1 ? `${Math.round(lost)} s of the fight after it.` : ""} The death recap shows the hits before it.`]);
+    }
+    if (!out.length) return null;
+    const rank = { bad: 0, warn: 1, info: 2, good: 3 };
+    out.sort((a, b) => rank[a[0]] - rank[b[0]]);
+    const ic = { bad: "!", warn: "▲", info: "i", good: "✓" };
+    return el("div", { class: "ins" }, [el("h4", {}, ["Insights", el("span", { class: "muted", text: ` · against the best ${cls}s on this boss` })]),
+      el("ul", { class: "ins-list" }, out.map(([lv, t, d]) => el("li", { class: `ins-it ${lv}` }, [el("span", { class: "ins-ic", "aria-hidden": "true", text: ic[lv] }),
+        el("div", {}, [el("b", { text: t }), el("p", { text: d })])]))),
+      best ? el("p", { class: "ins-foot" }, [el("a", { href: compareHref(log.id, r.p, best.log, "n." + encodeURIComponent(best.name)), text: `Side by side with ${best.name} ›` }),
+        el("a", { href: `#/builds/${log.boss.npc}/${cls}`, text: `${cls} build ›` })]) : null]);
   }
 
   // what someone wore, slot by slot, in the item's grade colour
@@ -2397,7 +2465,7 @@
       el("h1", { class: "ch-name", text: c.name, style: ccStyle(c.class) || null }),
       el("div", { class: "where" }, [classBadge(CLASSES[c.cls], ABBR[c.cls], "big"), srv,
         ...(c.legion ? [document.createTextNode(" · "), el("a", { href: legionHref(c.server, c.legion), text: `⚑ ${c.legion}` })] : [])]),
-    ])]);
+    ]), el("span", { class: "spacer" }), followBtn(c.server, c.name, c.class)]);
     view.append(head, perf);
     perf.append(el("div", { class: "tiles" }, [
       DM.tile("Ranked runs", String(ranked.reduce((n, r) => n + r.runs, 0))),
@@ -3040,5 +3108,5 @@
     if (!q) input.focus();
   }
 
-  window.DMLog = { viewLog, viewReplay, viewCharacter, viewSearch, viewLegion, viewCompare, logsPanel, charHref, legionHref, resText, SLOTS, gradeHex };
+  window.DMLog = { viewLog, viewReplay, viewCharacter, viewSearch, viewLegion, viewCompare, logsPanel, charHref, legionHref, resText, SLOTS, gradeHex, _: { insights } };
 })();

@@ -339,3 +339,26 @@ function pzLegend() {
   return el("div", { class: "pz-legend" }, [el("span", { text: "Parse colours:" }),
     ...tiers.map(([t, r]) => el("span", { class: `parse pz-${t}` }, [el("b", { text: r })]))]);
 }
+
+// characters you follow (your own, your static's): kept in this browser, shown on the home page and in the finder
+const FOLLOW_KEY = "dm-follow";
+const follows = {
+  list() { try { return JSON.parse(localStorage.getItem(FOLLOW_KEY) || "[]"); } catch { return []; } },
+  has(server, name) { return follows.list().some((f) => f.server === +server && f.name === name); },
+  toggle(server, name, cls) {
+    const l = follows.list(), i = l.findIndex((f) => f.server === +server && f.name === name);
+    if (i >= 0) l.splice(i, 1); else l.unshift({ server: +server, name, cls: cls || "" });
+    localStorage.setItem(FOLLOW_KEY, JSON.stringify(l.slice(0, 24)));
+    dispatchEvent(new Event("dm-follow"));
+    return i < 0;
+  },
+};
+function followBtn(server, name, cls, extra = "") {
+  const b = el("button", { class: "follow " + extra, type: "button" });
+  const paint = () => { const on = follows.has(server, name); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+    b.textContent = on ? "★ Following" : "☆ Follow"; b.title = on ? "Stop following" : "Follow: their latest logs on the home page"; };
+  b.addEventListener("click", () => { follows.toggle(server, name, cls); });
+  addEventListener("dm-follow", () => { if (b.isConnected) paint(); });
+  paint();
+  return b;
+}
