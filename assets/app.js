@@ -454,7 +454,7 @@
         const gs = (doc.groups || []).filter((g) => g.period === f.period && (f.cp ? g.cp && g.cp.join("-") === f.cp : g.cp === null) && g.n > 0 && g.p)
           .sort((a, c) => (c.n >= PARSE_FROM) - (a.n >= PARSE_FROM) || c.p[50] - a.p[50]);
         sub.textContent = `${nameOf(ranked[one], doc)} · ${gs.reduce((n, g) => n + g.n, 0)} ranked kills`;
-        if (!gs.length) { head.replaceChildren(); body.replaceChildren(el("p", { class: "muted", text: "No ranked kills here." })); return; }
+        if (!gs.length) { head.replaceChildren(); body.replaceChildren(el("p", { class: "muted", text: "Too few ranked kills yet: a class shows here once it has enough kills for a fair spread." })); return; }
         const top = Math.max(...gs.map((g) => g.p[100])) * 1.02, X = (v) => `${(v / top) * 100}%`;
         head.replaceChildren(el("div", { class: "cp-row cp-head" }, ["#", "Class", "Kills", "Top 10%", "Top 25%", "Median", "Best", "Week", "Spread"]
           .map((t, i) => el("span", { class: i > 1 && i < 8 ? "n" : "", text: t, title: i === 7 ? "The same characters' best DPS this week against last week" : null }))));
@@ -1190,7 +1190,7 @@
       const gs = (doc.groups || []).filter((g) => g.period === period && (cp ? g.cp && g.cp.join("-") === cp : g.cp === null) && g.n > 0 && g.p)
         .sort((a, b) => b.p[50] - a.p[50]);
       body.replaceChildren();
-      if (!gs.length) { body.append(el("p", { class: "muted", text: "No ranked kills here." })); return; }
+      if (!gs.length) { body.append(el("p", { class: "muted", text: "Too few ranked kills yet: a class shows here once it has enough kills for a fair spread." })); return; }
       const top = Math.max(...gs.map((g) => g.p[95])) * 1.04, X = (v) => `${(v / top) * 100}%`;
       const ticks = [0, .25, .5, .75, 1].map((f) => top * f);
       body.append(el("div", { class: "cs-st" }, [

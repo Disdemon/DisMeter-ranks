@@ -480,7 +480,7 @@
     apiJSON(`v1/logs/${id}/report.json`).then((d) => {
       if (!d || d.pulls.length < 2) return;
       const me = d.pulls.find((p) => p.id === id);
-      let sort = "n", all = false;
+      let sort = "n", all = false, whole = localStorage.getItem("dm-night-whole") === "1";
       const SORTS = { n: ["Order", (a, b) => a.n - b.n], hp: ["Boss %", (a, b) => (a.result === "kill" ? 0 : a.hp ?? 101) - (b.result === "kill" ? 0 : b.hp ?? 101) || a.n - b.n],
         secs: ["Length", (a, b) => b.secs - a.secs || a.n - b.n] };
       const tile = (p) => {
@@ -496,14 +496,14 @@
         const groups = new Map();
         for (const p of d.pulls) (groups.get(p.boss.npc) || groups.set(p.boss.npc, { boss: p.boss, pulls: [] }).get(p.boss.npc)).pulls.push(p);
         const kills = d.pulls.filter((p) => p.result === "kill").length;
-        box.replaceChildren(
+        box.replaceChildren(...[
           el("div", { class: "fl-hd" }, [
             el("span", { class: "fl-k" }, [el("b", { text: `Pull ${me ? me.n : "?"}` }), ` of ${d.pulls.length} this night · ${kills} kill${kills === 1 ? "" : "s"}, ${d.pulls.length - kills} other`]),
             el("span", { class: "spacer" }),
             el("div", { class: "seg", role: "group", "aria-label": "Sort pulls" }, Object.entries(SORTS).map(([k, [label]]) =>
               el("button", { class: "seg-b" + (sort === k ? " on" : ""), text: label, "aria-pressed": String(sort === k), onclick: () => { sort = k; draw(); } }))),
             el("a", { class: "fl-go", href: `#/report/${d.id}`, text: "The night's report ›" })]),
-          ...[...groups.values()].map((g) => {
+          ...[...groups.values()].filter((g) => whole || groups.size < 3 || !me || g.boss.npc === me.boss.npc).map((g) => {
             const list = g.pulls.slice().sort(SORTS[sort][1]), cut = all ? list : list.slice(0, 12);
             if (!all && me && !cut.includes(me) && list.includes(me)) cut[cut.length - 1] = me;  // this pull always shows
             return el("div", { class: "fl-g" }, [
@@ -511,7 +511,16 @@
                 el("span", { class: "muted", text: `${g.pulls.length} pull${g.pulls.length === 1 ? "" : "s"}` })]),
               el("div", { class: "fl-tiles" }, [...cut.map(tile),
                 list.length > cut.length ? el("button", { class: "fl-more", text: `Show all ${list.length}`, onclick: () => { all = true; draw(); } }) : null].filter(Boolean))]);
-          }));
+          }),
+          // a long night folds to this boss's pulls, the other bosses as one row of chips (each opens its kill, or its best pull)
+          !whole && groups.size >= 3 && me ? el("div", { class: "fl-others" }, [
+            ...[...groups.values()].filter((g) => g.boss.npc !== me.boss.npc).map((g) => {
+              const best = g.pulls.find((p) => p.result === "kill") || g.pulls.slice().sort(SORTS.hp[1])[0], kill = best.result === "kill";
+              return el("a", { class: "fl-oc" + (kill ? " ok" : ""), href: `#/log/${best.id}`, title: `${g.boss.name}: ${g.pulls.length} pull${g.pulls.length === 1 ? "" : "s"}, ${resWord(best)}` }, [
+                bossPic(g.boss.npc, "fl-bp"), el("span", { text: g.boss.name }), el("b", { text: kill ? "✓" : best.hp != null ? `${best.hp}%` : "–" })]);
+            }),
+            el("button", { class: "fl-more", text: `Every pull (${d.pulls.length})`, onclick: () => { whole = true; localStorage.setItem("dm-night-whole", "1"); draw(); } })]) : null,
+          whole && groups.size >= 3 && me ? el("button", { class: "fl-more fl-fold", text: `Just ${me.boss.name}`, onclick: () => { whole = false; localStorage.removeItem("dm-night-whole"); draw(); } }) : null].filter(Boolean));
       };
       draw(); box.hidden = false;
     }).catch(() => {});

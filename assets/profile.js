@@ -76,7 +76,14 @@
     const equipment = panel("Equipment", [el("div", { class: "pf-eqs" }, [...order.map((g) => eqCard(g, DM, openItem)),
       ...extra.map((x) => eqCard(x, DM, null, x.sub))])], el("span", { class: "pf-hint", text: "Point at a piece to inspect it; click to open" }));
     const skins = (a.skins || []).map((s) => eqCard(s, DM, null, `${s.slot.replace(/([a-z])([A-Z])/g, "$1 $2")} · ${s.grade || ""}`));
-    const look = skins.length ? panel("Appearance", [el("div", { class: "pf-eqs" }, skins)], el("span", { class: "pf-hint", text: `${skins.length} skins` })) : null;
+    // on a phone the skins fold away behind their count: the gear above matters more and is already a long list
+    const look = skins.length ? (() => {
+      const list = el("div", { class: "pf-eqs" }, skins), folded = matchMedia("(max-width: 560px)").matches;
+      const btn = el("button", { class: "pf-hint pf-fold", type: "button", "aria-expanded": String(!folded), text: `${skins.length} skins${folded ? " ›" : ""}`,
+        onclick: () => { const open = list.hidden; list.hidden = !open; btn.setAttribute("aria-expanded", String(open)); btn.textContent = `${skins.length} skins${open ? "" : " ›"}`; } });
+      list.hidden = folded;
+      return panel("Appearance", [list], btn);
+    })() : null;
 
     const stats = a.stats || [];
     const prim = stats.filter((s) => PRIMARY.includes(s.type)), divine = stats.filter((s) => /\[/.test(s.name));
