@@ -189,6 +189,7 @@
     side.append(lv.node);
     side.append(timersPanel());
     if (localStorage.getItem("dm-check")) { const ck = DMChecklist.teaser(); if (ck) side.append(ck); }
+    if (window.DMPets) { const pt = DMPets.teaser(); if (pt) side.append(pt); }
     if (stars) side.append(starsTeaser(stars));
     // the main column carries the rest, so the two columns end near each other: the race and the meta side by side,
     // then the ranked bosses

@@ -158,13 +158,24 @@
     const out = [];
     for (const c of cand) {
       if (out.some((o) => Math.hypot(o.x - c.x, o.y - c.y) < HOT * 2.4)) continue;
-      let far = Infinity; for (const [name, x, y] of M.statues) { const d = Math.hypot(x - c.x, y - c.y); if (d < far) { far = d; c.from = name; } }
+      let far = Infinity; for (const [name, x, y] of M.statues) { const d = Math.hypot(x - c.x, y - c.y); if (d < far) { far = d; c.from = name; c.fromAt = [x, y]; } }
       c.far = far; out.push(c);
       if (out.length >= 5) break;
+    }
+    // a loop through every spot of its pets inside the ring, from the Kibelisk: one round clears them all
+    for (const c of out) {
+      const inside = [];
+      const stops = new Map();  // spots within 50 m are one stop: the loop is a walk, not a dot to dot
+      for (const p of c.pets) { const a = M.pets[p[0]]; for (let i = 0; i < a.length; i += 2) if (Math.hypot(a[i] - c.x, a[i + 1] - c.y) <= HOT) {
+        inside.push([a[i], a[i + 1]]); const k = `${Math.floor(a[i] / 50)},${Math.floor(a[i + 1] / 50)}`, s = stops.get(k) || stops.set(k, [0, 0, 0]).get(k);
+        s[0] += a[i]; s[1] += a[i + 1]; s[2]++; } }
+      c.loop = route([...stops.values()].map((s) => [s[0] / s[2], s[1] / s[2]]), c.fromAt || inside[0]); c.spots = inside.length;
+      c.len = c.loop.reduce((t, q, i) => t + gap(q, c.loop[(i + 1) % c.loop.length]), 0);
     }
     hotMemo = { key, out };
     return out;
   }
+  const near = (h) => h.far < 600 ? `by ${h.from}` : `${metres(h.far)} from ${h.from}`;  // its Kibelisk, honestly
   const metres = (m) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`;
 
   // -- the map: a portrait on every spot of the pets in the list, in its genus's ring, thinned out where they crowd;
@@ -314,6 +325,16 @@
         }
         g.textBaseline = "alphabetic";
       }
+      if (area && !pick && area.loop && area.loop.length > 1) {  // the hotspot's round, from its Kibelisk
+        const L = area.loop; g.lineJoin = "round"; g.lineCap = "round";
+        if (area.fromAt && area.far < 1500) { g.setLineDash([5, 6]); g.strokeStyle = "rgba(191,234,248,.9)"; g.lineWidth = 2;
+          g.beginPath(); g.moveTo(sx(area.fromAt[0]), sy(area.fromAt[1])); g.lineTo(sx(L[0][0]), sy(L[0][1])); g.stroke(); g.setLineDash([]); }
+        for (const [w, c] of [[4.5, "rgba(5,7,10,.6)"], [2, "rgba(255,255,255,.95)"]]) {
+          g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(sx(L[0][0]), sy(L[0][1]));
+          for (let i = 1; i <= L.length; i++) g.lineTo(sx(L[i % L.length][0]), sy(L[i % L.length][1]));
+          g.stroke();
+        }
+      }
       // the Hidden Cubes players have found: one turns up there now and then
       cubeAt = [];
       if (cubesOn) for (const c of cubes) {
@@ -415,8 +436,10 @@
         const reArea = (opts.area || null) !== area;
         cubes = opts.cubes || []; cubesOn = opts.cubesOn !== false; bossLive = opts.live || new Map();
         rows = list; pick = picked; statues = opts.statues; lv = opts.levels; held = opts.held; area = opts.area || null;
-        if (reArea && area && !pick && W) {
-          z = Math.min(1.2, Math.max(.02, Math.min(W, H - 60) / (HOT * 3.2))); cx = area.x; cy = area.y + 10 / z; paint(); return;
+        if (reArea && area && !pick && W) {  // the ring and its Kibelisk in view
+          const fx = area.fromAt && area.far < 1500 ? area.fromAt : [area.x, area.y];
+          const x0 = Math.min(area.x - HOT, fx[0]), x1 = Math.max(area.x + HOT, fx[0]), y0 = Math.min(area.y - HOT, fx[1]), y1 = Math.max(area.y + HOT, fx[1]);
+          z = Math.min(1.2, Math.max(.02, Math.min((W - 80) / (x1 - x0), (H - 140) / (y1 - y0)))); cx = (x0 + x1) / 2; cy = (y0 + y1) / 2 + 20 / z; paint(); return;
         }
         if (changed || repick || (reArea && !area)) { if (W) fit(pick ? [pick] : rows.map((p) => p[0])); else fitNext = true; }
         paint();
@@ -584,7 +607,7 @@
           title: `${h.pets.map((p) => p[1]).join(", ")}${h.from ? ` · ${metres(h.far)} from the Kibelisk ${h.from}` : ""}`,
           onclick: () => { hot = hot === h ? null : h; pick = 0; draw(); } }, [
           el("span", { class: "pt-hs-pics" }, h.pets.slice(0, 5).map((p) => portrait(p, "xs"))),
-          el("span", { class: "pt-hs-tx" }, [el("b", { text: `${h.pets.length} pets` }), el("span", { text: h.from ? `by ${h.from}` : `${fmt(h.souls)} souls` })])]))] : []));
+          el("span", { class: "pt-hs-tx" }, [el("b", { text: `${h.pets.length} pets` }), el("span", { text: `${h.from ? `${near(h)} · ` : ""}loop ${metres(h.len)}` })])]))] : []));
       hotBar.hidden = !spotsHere.length;
       if (hot) { const ids = new Set(hot.pets.map((p) => p[0])); rows.splice(0, rows.length, ...rows.filter((p) => ids.has(p[0]))); }
       if (pick && !rows.some((p) => p[0] === pick)) pick = 0;
@@ -669,5 +692,27 @@
     n.append(svgEl("path", { d: "M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z", fill: "none", stroke: "currentColor", "stroke-width": 2 }),
       svgEl("circle", { cx: 12, cy: 10, r: 2.5, fill: "currentColor" })); return n; };
 
-  window.DMPets = { panel, genusName, GENUS, ORDER, levels, soulsHeld, ownedCount, codeOf, levelsOf, soulsLeft, COST };
+  // -- the home page's card, once you've used the tracker: how far along, by genus, and where to go next on your side
+  function teaser() {
+    if (!localStorage.getItem(KEY) && !localStorage.getItem(OLD)) return null;
+    const bd = el("div", { class: "bd pt-tz" }, [el("p", { class: "muted", text: "Loading…" })]);
+    const box = el("section", { class: "panel", style: "margin-top:18px" }, [el("div", { class: "hd" }, [el("span", { text: "Your pets" }),
+      el("a", { class: "sub", href: "#/field/pets", text: "Where to farm next ›" })]), bd]);
+    Promise.all([fetch("assets/game/field.json").then((r) => r.json()), loadPetMap()]).then(([d, pm]) => {
+      const lv = levels(), held = soulsHeld(), owned = ownedCount(d, lv), max = d.pets.filter((p) => (lv.get(p[0]) || 0) >= TOP).length;
+      const souls = d.pets.filter((p) => !p[3]).reduce((a, p) => a + soulsLeft(lv.get(p[0]) || 0, held.get(p[0])), 0);
+      const server = +localStorage.getItem("dm-field-server") || 1001, home = server >= 2000 ? "1110" : "1010";
+      const M = pm.maps[home], hs = M ? hotspots(M, d.pets.filter((p) => M.pets[p[0]]), lv, held)[0] : null;
+      bd.replaceChildren(
+        el("div", { class: "pt-tz-big" }, [el("span", {}, [el("b", { text: String(owned) }), ` / ${d.pets.length} owned`]),
+          el("span", {}, [el("b", { text: String(max) }), " at Max"]), el("span", {}, [el("b", { text: fmt(souls) }), " souls to go"])]),
+        el("div", { class: "pt-tz-bars" }, ORDER.map((k) => { const of = d.pets.filter((p) => p[2] === k), n = of.filter((p) => (lv.get(p[0]) || 0) > 0).length;
+          return el("span", { class: "pt-tz-bar", title: `${GENUS[k].name}: ${n} of ${of.length}`, style: `--gc:${GENUS[k].c}` }, [el("i", { style: `width:${(n / (of.length || 1)) * 100}%` }), el("em", { text: GENUS[k].name })]); })),
+        hs ? el("a", { class: "pt-tz-hs", href: "#/field/pets" }, [el("span", { class: "pt-hs-pics" }, hs.pets.slice(0, 5).map((p) => portrait(p, "xs"))),
+          el("span", {}, [el("b", { text: `Next: ${hs.pets.length} pets you need together` }), el("span", { class: "muted", text: `${M.name}${hs.from ? `, ${near(hs)}` : ""}` })])]) : null);
+    }).catch(() => box.remove());
+    return box;
+  }
+
+  window.DMPets = { teaser,  panel, genusName, GENUS, ORDER, levels, soulsHeld, ownedCount, codeOf, levelsOf, soulsLeft, COST };
 })();
