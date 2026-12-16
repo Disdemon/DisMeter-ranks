@@ -246,7 +246,10 @@ function rankPic(place, of) {  // the stone with the place on it; the number sta
 // Parses, as on Warcraft Logs: where a DPS falls among the ranked kills of the boss by the same class
 // (ranks/<npc>.json.gz's P0..P100 for the class, any combat power), 0..100. Null with too few to say.
 const RANKS = {};
-const loadRanks = (npc) => RANKS[npc] || (RANKS[npc] = getJSON(`ranks/${npc}.json.gz`).catch(() => null));
+// a boss's rankings: asked for only when the publisher's list (latest.json) has them, so a boss nobody's ranked on yet
+// costs no failed request
+const loadRanks = (npc) => RANKS[npc] || (RANKS[npc] = getJSON("latest.json").catch(() => null)
+  .then((l) => (l && l.files && !l.files[`ranks/${npc}.json.gz`] ? null : getJSON(`ranks/${npc}.json.gz`))).catch(() => null));
 const PARSE_FROM = 5;  // ranked kills of the class before a parse means anything
 // power: compare only with the kills of their combat-power bracket (as the client does; Warcraft Logs' item-level parse)
 function bracketOf(doc, cls, power, period = "all") {

@@ -929,7 +929,7 @@
   // -- boss detail + leaderboard -------------------------------------------------------
   async function viewBoss(view, npcStr) {
     const npc = npcStr;
-    const [doc, index] = await Promise.all([getJSON(`ranks/${npc}.json.gz`).catch(() => null), bossIndex()]);
+    const [doc, index] = await Promise.all([loadRanks(npc), bossIndex()]);
     const entry = index.find((b) => String(b.npc) === String(npc)) || {};
     const name = (doc && doc.name) || entry.name || `Boss ${npc}`;
     const where = doc && doc.where;

@@ -111,7 +111,7 @@
       bossPic(log.boss.npc, "head-pic"),
       el("div", {}, [
         el("h1", { text: log.boss.name }),
-        el("div", { class: "where", text: `${log.place || "Unknown place"} · ${when.toLocaleString()}` }),
+        el("div", { class: "where", text: [log.place, when.toLocaleString()].filter(Boolean).join(" · ") }),
       ]),
       el("span", { class: "badge " + (kill ? "kill-ok" : "enrage"),
         text: kill ? "✓ Kill" : resText({ result: log.result, hp: (log.meter.health || []).length ? log.meter.health[log.meter.health.length - 1] / 10 : null }) }),
