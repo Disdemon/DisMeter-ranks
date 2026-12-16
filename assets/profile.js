@@ -133,7 +133,8 @@
       }));
       const toggle = shares ? el("label", { class: "pf-hint pf-vsm" }, [el("input", { type: "checkbox", checked: vsMeta ? "" : null, onchange: (e) => { vsMeta = e.target.checked; show(current); } }), " Against the meta"]) : null;
       const missing = shares ? b.nodes.filter((n) => !n[4] && (shares.get(`${n[0]},${n[1]}`) || 0) >= 50) : [];
-      mid.replaceChildren(el("div", { class: "pf-hd" }, [el("h3", { text: `${b.name} board` }), el("span", { class: "pf-hint", text: `${b.open} of ${b.total} nodes · ${rows}×${cols}` }), toggle]),
+      mid.replaceChildren(el("div", { class: "pf-hd" }, [el("h3", { text: `${b.name} board` }), el("span", { class: "pf-hint", text: `${b.open} of ${b.total} nodes · ${rows}×${cols}` }), toggle,
+        a.class ? el("a", { class: "pf-hint", href: `#/daevanion/${a.class}/@${a.server}/${encodeURIComponent(a.name)}`, title: "These boards in the Daevanion planner: plan from here" }, ["Open in planner ›"]) : null]),
         grid, vsMeta && shares ? el("div", { class: "pf-key" }, [el("i", { class: "pf-node stat miss" }), `Not open, but half the meta or more has it (${missing.length})`,
           el("i", { class: "pf-node stat on rare-pick" }), "Open, but under a quarter of the meta has it"])
           : el("div", { class: "pf-key" }, [el("i", { class: "pf-node stat on" }), "Stat", el("i", { class: "pf-node stat g-unique on" }), "Rare stat",

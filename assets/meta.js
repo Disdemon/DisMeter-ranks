@@ -199,7 +199,8 @@
     const cutSel = el("select", { "aria-label": "Outline nodes open by at least", onchange: (e) => { cut = +e.target.value; show(d.grids.find((g) => g.name === tabs.querySelector(".on").dataset.b)); } },
       [25, 50, 75].map((v) => el("option", { value: String(v), text: `${v}%+`, selected: v === cut ? "" : null })));
     show(d.grids[0]);
-    return panel("Daevanion paths", [tabs, host], el("label", { class: "pf-hint" }, ["Outline at ", cutSel]));
+    return panel("Daevanion paths", [tabs, host], el("span", { class: "pf-hint" }, [el("label", {}, ["Outline at ", cutSel]), " · ",
+      el("a", { href: `#/daevanion/${d.cls}`, text: "Plan your own ›" })]));
   }
 
   function servers(d, names) {

@@ -2992,3 +2992,27 @@ html.fd-open { overflow: hidden; }
 .pm-nm b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-own { color: var(--good, #3fb950); font-weight: 700; }
 @media (max-width: 860px) { .pm { grid-template-columns: 1fr; } .pm-stage { height: 56vh; } .pm-list { max-height: 320px; } }
+
+/* the Daevanion planner */
+.dv-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+.dv-wrap { grid-template-columns: 200px minmax(0, 1fr) 280px; }
+.dv-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+.dv-heat { font-size: 13px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.dv-grid .pf-node { cursor: pointer; padding: 0; font: inherit; color: inherit; }
+.dv-grid.ro .pf-node { cursor: default; }
+.dv-grid .pf-node.can { opacity: .9; border-style: dashed; border-color: color-mix(in oklab, var(--nc) 70%, transparent); }
+.dv-grid .pf-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dv-grid.heat .pf-node:not(.on):not(.start) { opacity: 1; background: color-mix(in oklab, var(--accent) calc(var(--h) * 70%), #101014); }
+:root[data-theme="light"] .dv-grid.heat .pf-node:not(.on):not(.start) { background: color-mix(in oklab, var(--accent) calc(var(--h) * 70%), #e9e9ee); }
+.dv-key { display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: center; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.dv-key .pf-node { width: 14px; display: inline-grid; vertical-align: middle; margin-right: 4px; }
+.dv-sum { margin-bottom: 6px; } .dv-big { font-size: 28px; font-variant-numeric: tabular-nums; }
+.dv-side .mt-line-r .n { font-variant-numeric: tabular-nums; }
+.pf-board .pc-track { display: block; height: 5px; border-radius: 3px; background: color-mix(in oklab, var(--ink) 8%, transparent); overflow: hidden; }
+.pf-board .pc-track > span { display: block; height: 100%; background: #a98bff; }
+@media (max-width: 1100px) { .dv-wrap { grid-template-columns: 180px minmax(0, 1fr); } .dv-wrap > :last-child { grid-column: 1 / -1; } }
+@media (max-width: 720px) { .dv-wrap { grid-template-columns: 1fr; } .dv-wrap .pf-boards { flex-direction: row; overflow-x: auto; }
+  .dv-wrap .pf-board { min-width: 150px; } }
+.dv-tools select { font-size: 13px; padding: 5px 8px; }
+.dv-side .mt-line-r { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.dv-side .mt-line-r .nm { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
