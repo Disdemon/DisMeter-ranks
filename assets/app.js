@@ -25,6 +25,10 @@
       a.classList.toggle("on", on);
     }
     if (document.activeElement && nav.contains(document.activeElement)) document.activeElement.blur();  // a menu closes once you pick
+    for (const a of document.querySelectorAll("#tabbar a")) {  // the phone's tab bar: "=/" is the home page alone
+      const on = (a.dataset.match || "").split(" ").some((m) => m && (m[0] === "=" ? path === m.slice(1) : path.startsWith(m)));
+      a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    }
   }
 
   // what log.js needs from the shell; cleanup is set by a view that runs (the replay player)
@@ -1058,14 +1062,81 @@
       el("span", { class: "n", text: a.first ? num(a.first) : "—", title: "Wipes in which it killed first" }),
       el("span", { class: "n kl-x", text: `${a.pulls} of ${d.logs}` }),
       el("span", { class: "n muted kl-x", text: mmss(a.at) })]));
+    const where = deathMap(d, npc);
     return el("div", { class: "panel", style: "margin-top:18px" }, [
       el("div", { class: "hd" }, [el("span", { text: "What kills players" }),
         el("span", { class: "sub", text: `${num(d.deaths)} deaths in the latest ${num(d.logs)} logs, ${num(d.wipes)} of them wipes` })]),
-      el("div", { class: "bd" }, [el("div", { class: "kl kl-head" }, [el("span", { text: "Ability" }), el("span", { class: "n", text: "Deaths" }),
+      where, el("div", { class: "bd" }, [el("div", { class: "kl kl-head" }, [el("span", { text: "Ability" }), el("span", { class: "n", text: "Deaths" }),
         el("span", { class: "kl-bar" }), el("span", { class: "n", text: "Share" }), el("span", { class: "n", title: "Wipes in which it killed first" }, [el("span", { class: "rp-long", text: "Wipes begun" }), el("span", { class: "rp-brief", text: "Began" })]),
         el("span", { class: "n kl-x", text: "Pulls" }), el("span", { class: "n kl-x", text: "Typically", title: "The median time of its deaths into the pull" })]),
       ...rows, el("p", { class: "note", text: "From the public logs of this boss: every death by the ability that dealt the killing blow. "
         + "Wipes begun: the wipes whose first death it was, the mechanic to learn first." })])]);
+  }
+
+  // where on the arena players die: every placed death of the latest logs over the boss's map, the top abilities in
+  // their own colours (fixed order, by deaths), a glow where they pile up. A chip isolates one ability.
+  const SPOT_HUES = ["--k1", "--k2", "--k3", "--k4", "--k5"];
+  function deathMap(d, npc) {
+    const S = (d.spots || []).filter((s) => isFinite(s[0]) && isFinite(s[1]));
+    if (S.length < 3) return null;
+    const keys = d.abilities.slice(0, SPOT_HUES.length).map((a) => a.skill), name = new Map(d.abilities.map((a) => [a.skill, a.name]));
+    const slot = (sk) => { const i = keys.indexOf(sk); return i < 0 ? -1 : i; };
+    const xs = S.map((s) => s[0]).sort((a, b) => a - b), ys = S.map((s) => s[1]).sort((a, b) => a - b);
+    const q = (v, f) => v[Math.floor((v.length - 1) * f)];  // stray deaths far off don't shrink the rest
+    let x0 = q(xs, .02), x1 = q(xs, .98), y0 = q(ys, .02), y1 = q(ys, .98);
+    const pad = 10, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, half = Math.max(20, (x1 - x0) / 2 + pad, ((y1 - y0) / 2 + pad) / .62);
+    x0 = cx - half; x1 = cx + half; y0 = cy - half * .62; y1 = cy + half * .62;
+    const W = x1 - x0, H = y1 - y0, r = Math.max(.8, W / 120);
+    const svg = svgEl("svg", { class: "dm-map", viewBox: `${x0} ${y0} ${W} ${H}`, role: "img",
+      "aria-label": `Where players died: ${S.length} deaths placed on the arena` });
+    const m = mapOf(d.map, npc);
+    if (m) { const [mx, my, mw, mh] = m.rect; svg.append(svgEl("image", { href: m.src, x: mx, y: my, width: mw, height: mh, class: "dm-ground", preserveAspectRatio: "none" })); }
+    const grid = svgEl("g", { class: "dm-grid" });
+    // past the box on every side: a wide screen letterboxes the view, and the grid fills it
+    for (let x = Math.ceil((x0 - W) / 10) * 10; x <= x1 + W; x += 10) grid.append(svgEl("line", { x1: x, x2: x, y1: y0 - H, y2: y1 + H }));
+    for (let y = Math.ceil((y0 - H) / 10) * 10; y <= y1 + H; y += 10) grid.append(svgEl("line", { x1: x0 - W, x2: x1 + W, y1: y, y2: y }));
+    const fid = `dmglow${npc}`;
+    const defs = svgEl("defs"), blur = svgEl("filter", { id: fid, x: "-20%", y: "-20%", width: "140%", height: "140%" });
+    blur.append(svgEl("feGaussianBlur", { stdDeviation: r * 2.2 })); defs.append(blur);
+    const glow = svgEl("g", { class: "dm-glow", filter: `url(#${fid})` }), dots = svgEl("g", { class: "dm-dots" });
+    svg.append(defs, grid, glow, dots);
+    const tip = el("div", { class: "dm-tip", hidden: true });
+    let only = null;
+    function draw() {
+      glow.replaceChildren(); dots.replaceChildren();
+      for (const s of S) {
+        const k = slot(s[2]); if (only != null && k !== only) continue;
+        glow.append(svgEl("circle", { cx: s[0], cy: s[1], r: r * 2.4 }));
+      }
+      // the top ability drawn last, on top; a wipe's first death wears a ring
+      const order = S.filter((s) => only == null || slot(s[2]) === only).sort((a, b) => (slot(b[2]) + 10) % 10 - (slot(a[2]) + 10) % 10);
+      for (const s of order) {
+        const k = slot(s[2]);
+        const c = svgEl("circle", { cx: s[0], cy: s[1], r: s[3] ? r * 1.35 : r, class: `dm-dot${s[3] ? " first" : ""}`,
+          style: `--dc:var(${k < 0 ? "--k0" : SPOT_HUES[k]})` });
+        c._s = s; dots.append(c);
+      }
+      for (const b of chips.children) b.classList.toggle("on", only == null || +b.dataset.k === only);
+    }
+    const chips = el("div", { class: "dm-chips" }, [...keys.map((sk, i) => el("button", { class: "dm-chip", "data-k": i, style: `--dc:var(${SPOT_HUES[i]})`,
+      title: "Show only this ability; again for all", onclick: () => { only = only === i ? null : i; draw(); } },
+    [el("i"), skillPic(sk, false), el("span", { text: name.get(sk) || "Unknown" }), el("b", { text: num(S.filter((s) => s[2] === sk).length) })])),
+    ...(S.some((s) => slot(s[2]) < 0) ? [el("button", { class: "dm-chip", "data-k": -1, style: "--dc:var(--k0)", onclick: () => { only = only === -1 ? null : -1; draw(); } },
+      [el("i"), el("span", { text: "Other" }), el("b", { text: num(S.filter((s) => slot(s[2]) < 0).length) })])] : [])]);
+    const box = el("div", { class: "dm-box" }, [svg, tip]);
+    svg.addEventListener("pointermove", (e) => {
+      const t = e.target._s;
+      if (!t) { tip.hidden = true; return; }
+      const b = box.getBoundingClientRect();
+      tip.replaceChildren(el("b", { text: name.get(t[2]) || "Unknown" }), el("span", { text: `${mmss(t[4])} into the pull${t[3] ? " · began a wipe" : ""}` }));
+      tip.hidden = false;
+      tip.style.left = `${Math.min(e.clientX - b.left + 12, b.width - 190)}px`; tip.style.top = `${e.clientY - b.top + 12}px`;
+    });
+    svg.addEventListener("pointerleave", () => { tip.hidden = true; });
+    draw();
+    return el("div", { class: "bd dm" }, [el("div", { class: "dm-hd" }, [el("b", { text: "Where they die" }),
+      el("span", { class: "muted", text: `${num(S.length)} deaths placed from replays · 10 m grid · ringed: the first death of a wipe` })]),
+    chips, box]);
   }
 
   // Warcraft Logs' healing rankings, from the public logs: each character's best HPS in a kill of the boss, by class

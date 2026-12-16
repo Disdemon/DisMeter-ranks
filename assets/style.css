@@ -2917,3 +2917,45 @@ html.fd-open { overflow: hidden; }
 .ins-it.bad .ins-ic { background: var(--danger); } .ins-it.warn .ins-ic { background: var(--accent); }
 .ins-it.info .ins-ic { background: var(--pz-blue); } .ins-it.good .ins-ic { background: var(--up); }
 .ins-foot { display: flex; gap: 16px; flex-wrap: wrap; margin: 12px 0 0; font-size: 13px; }
+
+/* the phone's tab bar: the sections a thumb's reach away, as an installed app has them */
+.tabbar { display: none; }
+@media (max-width: 720px) {
+  .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; z-index: 60; left: 0; right: 0; bottom: 0;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: color-mix(in oklab, var(--surface) 92%, transparent);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-top: 1px solid var(--line); }
+  .tabbar a { display: grid; justify-items: center; gap: 3px; padding: 4px 0; font-size: 10.5px; font-weight: 600; color: var(--muted); border-radius: 10px; }
+  .tabbar a svg { width: 22px; height: 22px; }
+  .tabbar a.on { color: var(--accent); }
+  .tabbar a:active { background: var(--panel-2); }
+  body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .al-stack { bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+@media print { .tabbar { display: none !important; } }
+
+/* where players die: the boss page's death map */
+:root { --k0: #8a8a90; --k1: #338ced; --k2: #e76624; --k3: #00a888; --k4: #d28e05; --k5: #e24d8b; }
+:root[data-theme="light"] { --k0: #8d8d94; --k1: #257de0; --k2: #f47230; --k3: #00b894; --k4: #f2a600; --k5: #ee7fac; }
+.dm { border-bottom: 1px solid var(--line); }
+.dm-hd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 10px; }
+.dm-hd .muted { font-size: 12px; }
+.dm-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.dm-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; opacity: .45; max-width: 100%; }
+.dm-chip.on { opacity: 1; }
+.dm-chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--dc); flex: none; }
+.dm-chip .spic { width: 18px; height: 18px; }
+.dm-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-chip b { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; }
+.dm-box { position: relative; border-radius: 10px; overflow: hidden; background: color-mix(in oklab, var(--ink) 4%, var(--panel)); border: 1px solid var(--line); }
+.dm-map { display: block; width: 100%; height: auto; max-height: 460px; }
+.dm-ground { opacity: .55; }
+:root[data-theme="light"] .dm-ground { opacity: .35; }
+.dm-grid line { stroke: var(--ink); stroke-opacity: .08; stroke-width: .15; }
+.dm-glow circle { fill: var(--deadly); opacity: .16; }
+.dm-dot { fill: var(--dc); stroke: var(--panel); stroke-width: .3; cursor: pointer; }
+.dm-dot.first { stroke: var(--ink); stroke-width: .35; }
+.dm-dot:hover { stroke: var(--ink); stroke-width: .5; }
+.dm-tip { position: absolute; z-index: 2; pointer-events: none; display: grid; gap: 2px; padding: 6px 9px; border-radius: 8px; font-size: 12px;
+  background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 18px rgb(0 0 0 / .35); max-width: 180px; }
+.dm-tip span { color: var(--muted); }
