@@ -129,6 +129,170 @@
       : el("span", { class: cls + " none", "aria-hidden": "true" });
   }
 
+  const ICON_PIN = () => { const n = svgEl("svg", { viewBox: "0 0 24 24", width: 16, height: 16, "aria-hidden": "true" });
+    n.append(svgEl("path", { d: "M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z", fill: "none", stroke: "currentColor", "stroke-width": 2 }),
+      svgEl("circle", { cx: 12, cy: 10, r: 2.5, fill: "currentColor" })); return n; };
+  let petMapLoad = null;
+  const loadPetMap = () => petMapLoad || (petMapLoad = fetch("assets/game/petmap.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .catch((e) => { petMapLoad = null; throw e; }));
+  const KIND_HUE = { Feral: "--k1", Intellect: "--k2", Nature: "--k3", Trans: "--k4", Special: "--k5" };
+
+  // The pet map: every spot each pet is found at on one map, coloured by kind, over the game's own picture of it when
+  // its spots line up with it (else on a 100 m grid); the Kibelisks for finding your way. Drag to move, wheel or pinch to
+  // zoom; a pet in the list lights its spots alone and the view goes to them.
+  function petMapView(d, pm, mapId, o) {
+    const M = pm.maps[mapId], rect = M.corner && GAME.maps[mapId] ? GAME.maps[mapId] : null;
+    const byId = new Map(d.pets.map((p) => [p[0], p]));
+    const canvas = el("canvas", { class: "pm-canvas", "aria-label": `Where pets are found on ${M.name}`, role: "img" });
+    const tip = el("div", { class: "pm-tip", hidden: true }), list = el("div", { class: "pm-list" });
+    const legend = el("div", { class: "pm-legend" }, Object.entries(KIND_HUE).map(([k, v]) => el("span", {}, [el("i", { style: `--dc:var(${v})` }), k])));
+    const zoomBtns = el("div", { class: "pm-zoom" }, [
+      el("button", { type: "button", "aria-label": "Zoom in", text: "+", onclick: () => zoomAt(W / 2, H / 2, 1.5) }),
+      el("button", { type: "button", "aria-label": "Zoom out", text: "−", onclick: () => zoomAt(W / 2, H / 2, 1 / 1.5) }),
+      el("button", { type: "button", "aria-label": "Fit", title: "Show everything", text: "⤢", onclick: () => { pick = 0; fit(shown); paintList(); paint(); } })]);
+    const stage = el("div", { class: "pm-stage" }, [canvas, tip, zoomBtns, legend]);
+    const node = el("div", { class: "pm" }, [stage, list]);
+    const ground = rect ? Object.assign(new Image(), { src: `assets/game/map/${mapId}.webp` }) : null;
+    if (ground) ground.onload = () => paint();
+    let W = 0, H = 0, cx = 0, cy = 0, z = 1, pick = o.focus && M.pets[o.focus] ? o.focus : 0, shown = [], owned = new Set(), hover = null;
+    const colour = {};
+    const readColours = () => { const cs = getComputedStyle(node); for (const [k, v] of Object.entries(KIND_HUE)) colour[k] = cs.getPropertyValue(v).trim() || "#888";
+      colour.ink = cs.getPropertyValue("--ink").trim() || "#eee"; colour.panel = cs.getPropertyValue("--panel").trim() || "#111"; colour.muted = cs.getPropertyValue("--muted").trim() || "#999"; };
+    const spotsOf = (id) => M.pets[id] || [];
+    function bounds(ids) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const id of ids) { const a = spotsOf(id); for (let i = 0; i < a.length; i += 2) { x0 = Math.min(x0, a[i]); x1 = Math.max(x1, a[i]); y0 = Math.min(y0, a[i + 1]); y1 = Math.max(y1, a[i + 1]); } }
+      return isFinite(x0) ? [x0, y0, x1, y1] : null;
+    }
+    function fit(ids) {
+      const b = bounds(ids.length ? ids : Object.keys(M.pets)); if (!b || !W) return;
+      const pad = 60; cx = (b[0] + b[2]) / 2; cy = (b[1] + b[3]) / 2;
+      z = Math.min(8, Math.max(.02, Math.min((W - pad * 2) / Math.max(40, b[2] - b[0]), (H - pad * 2) / Math.max(40, b[3] - b[1]))));
+    }
+    const sx = (x) => W / 2 + (x - cx) * z, sy = (y) => H / 2 + (y - cy) * z;
+    function zoomAt(px, py, by) {
+      const wx = cx + (px - W / 2) / z, wy = cy + (py - H / 2) / z;
+      z = Math.min(8, Math.max(.02, z * by));
+      cx = wx - (px - W / 2) / z; cy = wy - (py - H / 2) / z; paint();
+    }
+    function size() {
+      const r = canvas.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+      if (!r.width) return false;
+      const first = !W; W = r.width; H = r.height; canvas.width = W * dpr; canvas.height = H * dpr;
+      canvas.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (first) fit(pick ? [pick] : shown);
+      return true;
+    }
+    function paint() {
+      if (!W && !size()) return;
+      readColours();
+      const g = canvas.getContext("2d");
+      g.clearRect(0, 0, W, H);
+      if (ground && ground.complete && ground.naturalWidth) {
+        g.globalAlpha = document.documentElement.dataset.theme === "light" ? .5 : .75; g.imageSmoothingQuality = "high";
+        g.drawImage(ground, sx(rect[0]), sy(rect[1]), rect[2] * z, rect[3] * z); g.globalAlpha = 1;
+      } else {
+        const step = z > .3 ? 100 : 500; g.strokeStyle = colour.ink; g.globalAlpha = .07; g.lineWidth = 1;
+        const [w0, h0] = M.part, ox = M.corner ? M.corner[0] : 0, oy = M.corner ? M.corner[1] : 0;
+        for (let x = 0; x <= w0; x += step) { g.beginPath(); g.moveTo(sx(ox + x), sy(oy)); g.lineTo(sx(ox + x), sy(oy + h0)); g.stroke(); }
+        for (let y = 0; y <= h0; y += step) { g.beginPath(); g.moveTo(sx(ox), sy(oy + y)); g.lineTo(sx(ox + w0), sy(oy + y)); g.stroke(); }
+        g.globalAlpha = 1;
+      }
+      // the Kibelisks: a diamond, named once close enough
+      g.font = "600 11px system-ui, sans-serif"; g.textAlign = "center";
+      for (const [name, x, y] of M.statues) {
+        const X = sx(x), Y = sy(y); if (X < -20 || Y < -20 || X > W + 20 || Y > H + 20) continue;
+        g.fillStyle = colour.ink; g.globalAlpha = .85; g.beginPath(); g.moveTo(X, Y - 5); g.lineTo(X + 4, Y); g.lineTo(X, Y + 5); g.lineTo(X - 4, Y); g.closePath(); g.fill();
+        if (z > .45) { g.globalAlpha = .9; g.lineWidth = 3; g.strokeStyle = colour.panel; g.strokeText(name, X, Y - 9); g.fillText(name, X, Y - 9); }
+        g.globalAlpha = 1;
+      }
+      const r = Math.max(2.5, Math.min(6, 1.2 + z * 3));
+      const one = (id, big) => {
+        const p = byId.get(+id); if (!p) return;
+        const a = spotsOf(id); g.fillStyle = colour[p[2]] || colour.muted;
+        for (let i = 0; i < a.length; i += 2) {
+          const X = sx(a[i]), Y = sy(a[i + 1]); if (X < -8 || Y < -8 || X > W + 8 || Y > H + 8) continue;
+          g.beginPath(); g.arc(X, Y, big ? r + 1.5 : r, 0, Math.PI * 2); g.fill();
+          if (big) { g.lineWidth = 1.5; g.strokeStyle = colour.ink; g.stroke(); }
+        }
+      };
+      g.lineWidth = 1; g.globalAlpha = pick ? .18 : .9;
+      for (const id of shown) if (+id !== pick) one(id, false);
+      g.globalAlpha = 1;
+      if (pick) one(pick, true);
+      if (hover) { g.strokeStyle = colour.ink; g.lineWidth = 2; g.beginPath(); g.arc(hover.X, hover.Y, r + 4, 0, Math.PI * 2); g.stroke(); }
+    }
+    function nearest(px, py) {
+      let best = null, bd = 14 * 14;
+      for (const id of pick ? [pick] : shown) {
+        const a = spotsOf(id);
+        for (let i = 0; i < a.length; i += 2) { const X = sx(a[i]), Y = sy(a[i + 1]), dd = (X - px) ** 2 + (Y - py) ** 2; if (dd < bd) { bd = dd; best = { id: +id, X, Y }; } }
+      }
+      return best;
+    }
+    function paintList() {
+      const rows = shown.map((id) => byId.get(+id)).filter(Boolean)
+        .sort((a, b) => (owned.has(a[0]) - owned.has(b[0])) || spotsOf(b[0]).length - spotsOf(a[0]).length);
+      list.replaceChildren(el("div", { class: "pm-lh" }, [el("b", { text: M.name }), el("span", { class: "muted", text: `${rows.length} pets · ${rows.filter((p) => !owned.has(p[0])).length} missing` })]),
+        ...rows.map((p) => {
+          const here = p[4].find((w) => String(w[0]) === String(mapId));
+          return el("button", { class: "pm-row" + (p[0] === pick ? " on" : "") + (owned.has(p[0]) ? " own" : ""), type: "button", style: `--dc:var(${KIND_HUE[p[2]] || "--k0"})`,
+            onclick: () => { pick = pick === p[0] ? 0 : p[0]; if (pick) fit([pick]); paintList(); paint(); } }, [
+            el("i"), o.petPic(p[0], p[5], "petpic xs"),
+            el("span", { class: "pm-nm" }, [el("b", { text: p[1] }), el("span", { class: "muted", text: here ? here[1] : p[2] })]),
+            owned.has(p[0]) ? el("span", { class: "pm-own", text: "✓", title: "Owned" }) : el("span", { class: "n muted", text: String(spotsOf(p[0]).length / 2), title: "Spots" })]);
+        }));
+    }
+    // moving about: drag, wheel, pinch
+    const pts = new Map(); let pinch = 0;
+    canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.offsetX, e.offsetY]); canvas.classList.add("drag"); });
+    canvas.addEventListener("pointermove", (e) => {
+      const was = pts.get(e.pointerId);
+      if (was) {
+        if (pts.size === 2) {
+          const [a, b] = [...pts.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]);
+          pts.set(e.pointerId, [e.offsetX, e.offsetY]);
+          const [c, e2] = [...pts.values()], d1 = Math.hypot(c[0] - e2[0], c[1] - e2[1]);
+          if (d0 > 0) zoomAt((c[0] + e2[0]) / 2, (c[1] + e2[1]) / 2, d1 / d0); pinch = 1;
+        } else { cx -= (e.offsetX - was[0]) / z; cy -= (e.offsetY - was[1]) / z; pts.set(e.pointerId, [e.offsetX, e.offsetY]); paint(); }
+        tip.hidden = true; return;
+      }
+      const n = nearest(e.offsetX, e.offsetY);
+      hover = n; paint();
+      if (!n) { tip.hidden = true; return; }
+      const p = byId.get(n.id), here = p[4].find((w) => String(w[0]) === String(mapId));
+      tip.replaceChildren(o.petPic(p[0], p[5], "petpic xs"), el("div", {}, [el("b", { text: p[1] }), el("span", { text: `${p[2]}${owned.has(p[0]) ? " · owned" : ""}` }),
+        here ? el("span", { class: "muted", text: here[1] }) : null]));
+      tip.hidden = false;
+      tip.style.left = `${Math.min(n.X + 14, W - 220)}px`; tip.style.top = `${Math.min(n.Y + 14, H - 70)}px`;
+    });
+    const up = (e) => { pts.delete(e.pointerId); if (!pts.size) { canvas.classList.remove("drag"); pinch = 0; } };
+    canvas.addEventListener("pointerup", (e) => {
+      const was = pts.get(e.pointerId), moved = !was;
+      up(e);
+      if (!pinch && !moved) { const n = nearest(e.offsetX, e.offsetY); if (n && n.id !== pick) { pick = n.id; paintList(); paint(); } }
+    });
+    canvas.addEventListener("pointercancel", up);
+    canvas.addEventListener("pointerleave", () => { hover = null; tip.hidden = true; paint(); });
+    canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(e.offsetX, e.offsetY, Math.pow(1.2, -Math.sign(e.deltaY))); }, { passive: false });
+    canvas.addEventListener("dblclick", (e) => zoomAt(e.offsetX, e.offsetY, 2));
+    const ro = new ResizeObserver(() => { if (!node.isConnected) return; const had = W; size(); if (!had) fit(pick ? [pick] : shown); paint(); });
+    ro.observe(stage);
+    const mo = new MutationObserver(() => { if (!node.isConnected) { mo.disconnect(); ro.disconnect(); return; } paint(); });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return {
+      node, map: mapId,
+      draw(pets, set) {
+        owned = set;
+        shown = pets.filter((p) => M.pets[p[0]]).map((p) => p[0]);
+        if (pick && !shown.includes(pick)) pick = 0;
+        if (W && !pick) fit(shown);
+        paintList(); paint();
+      },
+      focus(id) { if (M.pets[id]) { pick = id; if (W) fit([id]); paintList(); paint(); } },
+    };
+  }
+
   async function viewField(view) {
     const d = await loadField();
     view.append(el("h1", { text: "Field bosses" }),
@@ -378,7 +542,8 @@
     const other = theirs ? setOf(d, theirs[1]) : null;  // someone else's collection, to look at (yours isn't touched)
     let owned = ownedSet();
     const mine = () => other || owned;
-    let kind = "", find = "", show = "all", map = "";
+    let kind = "", find = "", show = "all", map = "", layout = /^#\/field\/pet(s\/map|\/\d+\/map)/.test(location.hash) ? "map" : "cards";
+    let pm = null, viewer = null, want2 = 0;  // the pet map's data (fetched the first time it's shown) and its view
     const byBoss = new Map(d.bosses.filter((b) => b[4]).map((b) => [b[4], b]));  // pet -> the field boss that gives it
     const grid = el("div", { class: "pets" });
     const count = el("span", { class: "sub" });
@@ -391,6 +556,11 @@
     const mapPick = el("select", { class: "srv", "aria-label": "Map" }, [el("option", { value: "", text: "Every map" }),
       ...mapIds.map((m) => el("option", { value: m, text: d.maps[m] || `Map ${m}` }))]);
     mapPick.addEventListener("change", () => { map = mapPick.value; draw(); });
+    const looks = el("div", { class: "seg", role: "group", "aria-label": "Layout" }, [["cards", "Cards"], ["map", "Map"]].map(([k, t]) =>
+      el("button", { class: "seg-b" + (k === layout ? " on" : ""), "data-k": k, text: t, onclick: () => setLayout(k) })));
+    const setLayout = (k) => { layout = k; for (const x of looks.children) x.classList.toggle("on", x.dataset.k === k);
+      mapPick.firstChild.hidden = k === "map"; draw(); };
+    if (layout === "map") mapPick.firstChild.hidden = true;
     const prog = el("div", { class: "pc-prog" }), next = el("div", { class: "pc-next" });
     let live = new Map();  // pet id -> its field boss's live row on your server
 
@@ -422,16 +592,33 @@
           liveEl(p[0]),
         ]),
         boss && window.DMAlarms && !has ? DMAlarms.bell(`fb:${boss[0]}`, boss[3], "sm") : null,
+        p[4].length ? el("button", { class: "pc-where", type: "button", title: "Where it's found, on the map", "aria-label": `${p[1]} on the map`,
+          onclick: () => { const m = String((p[4].find((w) => !(server < 2000 ? ASMO : ELYOS).includes(+w[0])) || p[4][0])[0]);
+            map = m; mapPick.value = m; if (viewer) viewer.focus(p[0]); else want2 = p[0]; setLayout("map"); if (viewer && want2) { viewer.focus(want2); want2 = 0; }
+            grid.scrollIntoView({ block: "start", behavior: "smooth" }); } }, [ICON_PIN()]) : null,
       ]);
       return c;
     }
+    const passes = (p, set, q) => (!kind || p[2] === kind) && (show === "all" || (show === "owned") === set.has(p[0]))
+      && (!q || p[1].toLowerCase().includes(q) || p[4].some((w) => w[1].toLowerCase().includes(q)));
     function draw() {
       const set = mine(), q = find.toLowerCase();
-      const list = d.pets.filter((p) => (!kind || p[2] === kind) && (!map || p[4].some((w) => String(w[0]) === map))
-        && (show === "all" || (show === "owned") === set.has(p[0]))
-        && (!q || p[1].toLowerCase().includes(q) || p[4].some((w) => w[1].toLowerCase().includes(q))));
-      grid.replaceChildren(...(list.length ? list.map(card) : [el("p", { class: "muted", text: show === "missing" ? "Nothing missing here. ✓" : "No pets match." })]));
-      count.textContent = `${list.length} shown`;
+      if (layout === "map") {
+        if (!pm) { grid.replaceChildren(el("p", { class: "muted", text: "Loading the map…" })); loadPetMap().then((x) => { pm = x; if (grid.isConnected) draw(); }).catch(() => { grid.replaceChildren(el("p", { class: "muted", text: "The pet map couldn't be loaded." })); }); }
+        else {
+          if (!pm.maps[map]) { map = String(pm.maps[server < 2000 ? 1010 : 1110] ? (server < 2000 ? 1010 : 1110) : Object.keys(pm.maps)[0]); mapPick.value = map; }
+          if (!viewer || viewer.map !== map) viewer = petMapView(d, pm, map, { petPic, toggle, other: !!other, focus: (want && +want[1]) || 0 });
+          viewer.draw(d.pets.filter((p) => passes(p, set, q)), set);
+          if (want2) { viewer.focus(want2); want2 = 0; }
+          if (grid.firstChild !== viewer.node) grid.replaceChildren(viewer.node);
+        }
+        grid.classList.add("as-map");
+      } else {
+        grid.classList.remove("as-map");
+        const list = d.pets.filter((p) => passes(p, set, q) && (!map || p[4].some((w) => String(w[0]) === map)));
+        grid.replaceChildren(...(list.length ? list.map(card) : [el("p", { class: "muted", text: show === "missing" ? "Nothing missing here. ✓" : "No pets match." })]));
+        count.textContent = `${list.length} shown`;
+      }
       // progress: all, then each kind
       const bar = (label, have, of, cls = "") => el("div", { class: "pc-bar " + cls }, [el("span", { class: "pc-k", text: label }),
         el("span", { class: "pc-track" }, [el("span", { style: `width:${of ? (have / of) * 100 : 0}%` })]), el("b", { class: "n", text: `${have}/${of}` })]);
@@ -484,7 +671,7 @@
     const panel = el("section", { class: "panel" }, [
       el("div", { class: "hd" }, [el("span", { text: other ? "Their pet collection" : "Pet collection" }), count]),
       el("div", { class: "bd" }, [el("div", { class: "pc-top" }, [prog, next]), tools,
-        el("div", { class: "pet-bar" }, [input, seg, mapPick, chips]), grid]),
+        el("div", { class: "pet-bar" }, [looks, input, seg, mapPick, chips]), grid]),
     ]);
     // the field bosses' live times on your server, for the pets they give
     summary().then((sm) => {
