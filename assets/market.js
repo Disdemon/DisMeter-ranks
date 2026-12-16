@@ -17,6 +17,12 @@
   const num = (n) => Math.round(n).toLocaleString("en-US");
   const kindOf = (k) => k.endsWith(" skin") ? "skin" : k === "Pet" || k === "Theostone" ? k : "other";
 
+  // a pet in the shop: your Insight level on it, from the pet tracker (this browser)
+  function petLevel(it) {
+    if (!it.pet || !window.DMPets) return null;
+    const l = DMPets.levels().get(it.pet) || 0;
+    return el("span", { class: "mk-pet" + (l ? " own" : ""), text: l >= 3 ? " · yours, Max" : l ? ` · yours, Level ${l}` : " · not yours yet" });
+  }
   function picture(c, it) {
     const kids = [];
     if (it.pet) kids.push(el("img", { src: `assets/game/pet/${it.pet}.webp`, alt: "", loading: "lazy", decoding: "async" }));
@@ -101,7 +107,7 @@
         onclick: it.price ? (e) => toggle(e.currentTarget, it) : null,
         onkeydown: it.price ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(e.currentTarget, it); } } : null }, [
         picture(c, it),
-        el("div", { class: "mk-name" }, [el("b", { text: it.name }), el("span", { text: it.kind || "Item" })]),
+        el("div", { class: "mk-name" }, [el("b", { text: it.name }), el("span", {}, [it.kind || "Item", petLevel(it)])]),
         el("div", { class: "mk-bar" }, [el("span", { class: "mk-track" }, [el("span", { class: "mk-fill", style: `width:${Math.max(2, (it.share / most) * 100)}%` })]),
           el("span", { class: "mk-times", text: `${num(it.times)} time${it.times === 1 ? "" : "s"}` })]),
         !priced ? null : it.price ? el("span", { class: "mk-price" }, [el("b", { text: num(it.price.avg) }),

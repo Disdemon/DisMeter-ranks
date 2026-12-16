@@ -73,7 +73,7 @@
   const loadWorld = () => fetch("assets/game/field.json").then((r) => r.json()).then((d) => {
     const maps = d.maps || {};
     world = [...d.pets.map((p) => ({ kind: "Pet", h: `#/field/pet/${p[0]}`, title: p[1], pic: p[5] ? `assets/game/pet/${p[0]}.webp` : null,
-      sub: [p[2] + " pet", p[4].length ? p[4].map((w) => maps[w[0]] || w[0]).filter((x, i, a) => a.indexOf(x) === i).join(", ") : ""].filter(Boolean).join(" · "),
+      sub: [(window.DMPets ? DMPets.genusName(p[2]) : p[2]) + " pet", p[4].length ? p[4].map((w) => maps[w[0]] || w[0]).filter((x, i, a) => a.indexOf(x) === i).join(", ") : ""].filter(Boolean).join(" · "),
       also: p[4].map((w) => w[1]).join(" ") })),
     ...d.bosses.map((b) => ({ kind: "Field boss", h: "#/field", title: b[3], sub: `${maps[b[2]] || ""} · timers`, npc: b[1] }))];
   }).catch(() => {});
