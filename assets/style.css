@@ -327,6 +327,8 @@ h1 { margin-bottom: 6px; }
 .lb-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lb-name.anon { color: var(--faint); font-weight: 500; font-style: italic; }
 .lb-srv { color: var(--faint); font-size: 12px; }
+.lb-srv::before { content: "· "; }
+@media (max-width: 640px) { .lb-row .lb-srv::before { content: none; } }
 .lb-cp { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lb-track { height: 14px; background: var(--panel-2); border-radius: 5px; overflow: hidden; }
 .lb-fill { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
@@ -3055,3 +3057,42 @@ html.fd-open { overflow: hidden; }
 .fb-board > :not(.fb-map) { column-span: all; }
 .fd-ci { width: 54px; height: 26px; }
 img.fd-pic[src*="/pet/"] { object-fit: contain; background: var(--panel-2); }
+/* the damage table with both parses on a narrow screen: rank, parse, player, DPS, share (the span selectors above
+   out-weigh plain :nth-child ones, so these repeat the class to win) */
+@media (max-width: 860px) {
+  .mt.mt.bz-on .mt-row { grid-template-columns: 20px 42px minmax(0, 1fr) 58px 48px; gap: 8px; }
+  .mt.mt.bz-on .mt-row > span:nth-child(3), .mt.mt.bz-on .mt-row > :nth-child(5), .mt.mt.bz-on .mt-row > :nth-child(6),
+  .mt.mt.bz-on .mt-row > :nth-child(9) { display: none; }
+  .mt.mt.bz-on .mt-row > span:nth-child(4) { display: flex; }
+  .mt.mt.bz-on .mt-row > :nth-child(7), .mt.mt.bz-on .mt-row > :nth-child(8) { display: block; }
+}
+@media (max-width: 860px) { .mt.mt.bz-on .mt-row, .mt.mt.pz-on .mt-row { padding-right: 32px; } }
+@media (max-width: 430px) {  /* the share goes: the name needs the room */
+  .mt.mt.bz-on .mt-row, .mt.mt.pz-on .mt-row { grid-template-columns: 18px 40px minmax(0, 1fr) 58px; gap: 7px; }
+  .mt.mt.bz-on .mt-row > :nth-child(8), .mt.mt.pz-on:not(.bz-on) .mt-row > :nth-child(7) { display: none; }
+}
+@media (max-width: 430px) {  /* healing, taken (no parse): rank, player, per second, share */
+  .mt:not(.pz-on) .mt-row { grid-template-columns: 20px minmax(0, 1fr) 58px 46px; gap: 7px; }
+  .mt:not(.pz-on) .mt-row > :nth-child(3) { display: none; }
+}
+@media (max-width: 640px) {  /* the server under the name, so the name keeps the row's room */
+  .lb-row .lb-who { display: flex; flex-direction: column; align-items: flex-start; gap: 0; line-height: 1.25; }
+  .lb-row .lb-who .lb-srv { font-size: 11px; margin: 0; }
+  .lb-head, .lb-row { grid-template-columns: 22px minmax(0, 1.6fr) minmax(30px, .8fr) 58px; }
+}
+@media (max-width: 560px) {  /* the result wraps under itself ("✕ Wipe" / "18%"), never over the boss's name */
+  .lrow { grid-template-columns: 70px minmax(0, 1fr) 40px 70px; }
+  .lrow .res { white-space: normal; line-height: 1.2; overflow: hidden; overflow-wrap: anywhere; }
+}
+@media (max-width: 480px) {  /* a character's ranked runs: boss, best DPS, its parse, fastest */
+  .cr { grid-template-columns: minmax(0, 1fr) 64px 40px 48px; }
+  .cr > :nth-child(3), .cr > :nth-child(6) { display: none; }
+}
+/* tablets: the leaderboard takes the whole width over its chart; PvP and dungeon tables drop columns sooner */
+@media (max-width: 1000px) {
+  .lb-grid { grid-template-columns: 1fr; }
+  .pv-row { grid-template-columns: minmax(120px, 1fr) 72px 50px minmax(60px, 1fr) 80px 84px; gap: 10px; }
+  .pv-row > :is(:nth-child(7), :nth-child(8)) { display: none; }
+  .dg-row { grid-template-columns: minmax(130px, 1.2fr) 52px 64px minmax(120px, 2fr) 60px 60px; gap: 10px; }
+  .dg-row > :nth-child(7) { display: none; }
+}

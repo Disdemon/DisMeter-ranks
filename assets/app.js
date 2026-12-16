@@ -1244,7 +1244,7 @@
           r.name && r.server != null && !r.log
             ? el("a", { class: "lb-name", href: DMLog.charHref(r.server, r.name), text: r.name })
             : el("span", { class: "lb-name" + (r.name ? "" : " anon"), text: r.name || "Anonymous" }),
-          r.server ? el("span", { class: "lb-srv", text: `· ${srvLabel(r.server)}` }) : null,
+          r.server ? el("span", { class: "lb-srv", text: srvLabel(r.server) }) : null,
         ]),
         el("span", { class: "lb-cp", text: `${num(r.cp)} CP` }),
         el("span", { class: "lb-track" }, [
