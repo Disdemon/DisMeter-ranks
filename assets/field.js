@@ -286,7 +286,10 @@
     await ask();
     timer = setInterval(tick, 1000);
 
-    petsBox.append(petsPanel(d, pets));
+    petsBox.append(petsPanel(d, pets, server));
+    const petTab = tabs.querySelector('[data-t="pets"]'), paintTab = () => { const n = d.pets.filter((p) => ownedSet().has(p[0])).length;
+      petTab.textContent = n ? `Pets ${n}/${d.pets.length}` : `Pets (${d.pets.length})`; };
+    addEventListener("dm-pets", paintTab); paintTab();
   }
 
   // -- history: when each boss spawned and was first seen dead on a server, 14 days (GET /v1/field/<server>/history.json).
@@ -348,42 +351,150 @@
   }
 
   // -- the pets: every one, where it's found, by kind
-  function petsPanel(d, pets) {
+  // -- the pet collection: every pet, where it comes from, and (kept in this browser) which you have. Progress by kind
+  // and by map, what to farm next (the maps with the most you're missing, a field boss's live time and an alarm),
+  // and a code to carry your collection to another browser or show it to a friend (#/field/pets/<code>).
+  const OWN_KEY = "dm-pets-owned";
+  const ownedSet = () => { try { return new Set(JSON.parse(localStorage.getItem(OWN_KEY) || "[]")); } catch { return new Set(); } };
+  const saveOwned = (set) => localStorage.setItem(OWN_KEY, JSON.stringify([...set].sort((a, b) => a - b)));
+  // a collection as a short code: one bit a pet, in the order of the pet list, base64url
+  function codeOf(d, set) {
+    const bytes = new Uint8Array(Math.ceil(d.pets.length / 8));
+    d.pets.forEach((p, i) => { if (set.has(p[0])) bytes[i >> 3] |= 1 << (i & 7); });
+    let n = bytes.length; while (n > 1 && !bytes[n - 1]) n--;  // the pets you don't have at the end: left off
+    return btoa(String.fromCharCode(...bytes.subarray(0, n))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function setOf(d, code) {
+    try {
+      const raw = atob(code.replace(/-/g, "+").replace(/_/g, "/")), out = new Set();
+      d.pets.forEach((p, i) => { if ((raw.charCodeAt(i >> 3) || 0) >> (i & 7) & 1) out.add(p[0]); });
+      return out;
+    } catch { return null; }
+  }
+
+  function petsPanel(d, pets, server) {
     const want = location.hash.match(/^#\/field\/pet\/(\d+)/);
-    let kind = "", find = "";
+    const theirs = location.hash.match(/^#\/field\/pets\/([A-Za-z0-9_-]{4,})/);
+    const other = theirs ? setOf(d, theirs[1]) : null;  // someone else's collection, to look at (yours isn't touched)
+    let owned = ownedSet();
+    const mine = () => other || owned;
+    let kind = "", find = "", show = "all", map = "";
+    const byBoss = new Map(d.bosses.filter((b) => b[4]).map((b) => [b[4], b]));  // pet -> the field boss that gives it
     const grid = el("div", { class: "pets" });
     const count = el("span", { class: "sub" });
     const input = el("input", { type: "search", class: "pet-find", placeholder: "Find a pet or a monster", "aria-label": "Find a pet" });
     const chips = el("div", { class: "ev-chips" }, ["", ...KINDS].map((k) => el("button", { class: "evc" + (k ? "" : " on"),
       "data-k": k, text: k || "All", "aria-pressed": String(!k) })));
-    function show() {
-      const q = find.toLowerCase();
-      const list = d.pets.filter((p) => (!kind || p[2] === kind) && (!q || p[1].toLowerCase().includes(q)
-        || p[4].some((w) => w[1].toLowerCase().includes(q))));
-      grid.replaceChildren(...list.map((p) => el("div", { class: "pet" + (want && +want[1] === p[0] ? " picked" : ""), id: `pet-${p[0]}` }, [
+    const seg = el("div", { class: "seg", role: "group", "aria-label": "Show" }, [["all", "All"], ["missing", "Missing"], ["owned", "Owned"]].map(([k, t]) =>
+      el("button", { class: "seg-b" + (k === show ? " on" : ""), "data-k": k, text: t, onclick: () => { show = k; for (const x of seg.children) x.classList.toggle("on", x.dataset.k === k); draw(); } })));
+    const mapIds = [...new Set(d.pets.flatMap((p) => p[4].map((w) => w[0])))].sort((a, b) => String(d.maps[a] || a).localeCompare(String(d.maps[b] || b)));
+    const mapPick = el("select", { class: "srv", "aria-label": "Map" }, [el("option", { value: "", text: "Every map" }),
+      ...mapIds.map((m) => el("option", { value: m, text: d.maps[m] || `Map ${m}` }))]);
+    mapPick.addEventListener("change", () => { map = mapPick.value; draw(); });
+    const prog = el("div", { class: "pc-prog" }), next = el("div", { class: "pc-next" });
+    let live = new Map();  // pet id -> its field boss's live row on your server
+
+    const toggle = (id) => {
+      if (other) return;
+      owned = ownedSet();
+      owned.has(id) ? owned.delete(id) : owned.add(id);
+      saveOwned(owned); draw();
+      dispatchEvent(new Event("dm-pets"));
+    };
+    const whereText = (p) => p[4].length ? p[4].map((w) => `${d.maps[w[0]] || w[0]}: ${w[1]}`).join(" · ") : "Not from monsters";
+    const liveEl = (id) => {
+      const r = live.get(id); if (!r) return null;
+      const now = Date.now();
+      return r.up ? el("span", { class: "pc-live up" }, [el("span", { class: "dot", text: "●" }), `${r.name} is up`])
+        : r.at > now ? el("span", { class: "pc-live due" }, [el("span", { class: "dot", text: "◷" }), `${r.name} back in ${left((r.at - now) / 1000)}`]) : null;
+    };
+    function card(p) {
+      const has = mine().has(p[0]), boss = byBoss.get(p[0]);
+      const c = el("div", { class: "pet" + (has ? " own" : "") + (want && +want[1] === p[0] ? " picked" : ""), id: `pet-${p[0]}` }, [
+        el("button", { class: "pc-check", type: "button", "aria-pressed": String(has), disabled: other ? "" : null,
+          title: other ? "Their collection" : has ? "You have it: click if you don't" : "Click when you have it", "aria-label": `${p[1]}: ${has ? "owned" : "not owned"}`,
+          onclick: () => toggle(p[0]) }, [has ? "✓" : ""]),
         petPic(p[0], p[5]),
         el("div", { class: "pet-tx" }, [
           el("b", { text: p[1] }),
-          el("span", { class: "pet-kind", text: p[2] + (p[3] ? " · special" : "") }),
-          el("span", { class: "pet-where", title: p[4].map((w) => `${d.maps[w[0]] || w[0]}: ${w[1]}`).join("\n") || "",
-            text: p[4].length ? p[4].map((w) => `${d.maps[w[0]] || w[0]}: ${w[1]}`).join(" · ") : "Not from monsters" }),
+          el("span", { class: "pet-kind", text: p[2] + (p[3] ? " · special" : "") + (boss ? " · field boss" : "") }),
+          el("span", { class: "pet-where", title: whereText(p), text: whereText(p) }),
+          liveEl(p[0]),
         ]),
-      ])));
-      count.textContent = `${list.length} of ${d.pets.length}`;
+        boss && window.DMAlarms && !has ? DMAlarms.bell(`fb:${boss[0]}`, boss[3], "sm") : null,
+      ]);
+      return c;
     }
+    function draw() {
+      const set = mine(), q = find.toLowerCase();
+      const list = d.pets.filter((p) => (!kind || p[2] === kind) && (!map || p[4].some((w) => String(w[0]) === map))
+        && (show === "all" || (show === "owned") === set.has(p[0]))
+        && (!q || p[1].toLowerCase().includes(q) || p[4].some((w) => w[1].toLowerCase().includes(q))));
+      grid.replaceChildren(...(list.length ? list.map(card) : [el("p", { class: "muted", text: show === "missing" ? "Nothing missing here. ✓" : "No pets match." })]));
+      count.textContent = `${list.length} shown`;
+      // progress: all, then each kind
+      const bar = (label, have, of, cls = "") => el("div", { class: "pc-bar " + cls }, [el("span", { class: "pc-k", text: label }),
+        el("span", { class: "pc-track" }, [el("span", { style: `width:${of ? (have / of) * 100 : 0}%` })]), el("b", { class: "n", text: `${have}/${of}` })]);
+      const got = d.pets.filter((p) => set.has(p[0])).length;
+      prog.replaceChildren(el("div", { class: "pc-big" }, [el("b", { text: `${got}` }), el("span", { class: "muted", text: ` of ${d.pets.length} pets` }),
+        el("span", { class: "pc-pct", text: `${Math.round((got / (d.pets.length || 1)) * 100)}%` })]),
+      bar("All", got, d.pets.length, "all"),
+      ...KINDS.map((k) => { const of = d.pets.filter((p) => p[2] === k); return of.length ? bar(k, of.filter((p) => set.has(p[0])).length, of.length) : null; }).filter(Boolean));
+      // farm next: the maps with the most pets you're missing
+      const missing = new Map();
+      const away = server < 2000 ? ASMO : ELYOS;  // the other side's home maps: not yours to farm
+      for (const p of d.pets) if (!set.has(p[0])) for (const w of p[4]) if (!away.includes(+w[0])) (missing.get(w[0]) || missing.set(w[0], []).get(w[0])).push(p);
+      const top = [...missing].sort((a, b) => b[1].length - a[1].length).slice(0, 4);
+      next.replaceChildren(el("h4", { text: other ? "They could farm next" : "Farm next" }), ...(top.length ? top.map(([m, ps]) =>
+        el("button", { class: "pc-map", type: "button", title: `Show ${d.maps[m] || m}'s missing pets`, onclick: () => { map = String(m); mapPick.value = map; show = "missing";
+          for (const x of seg.children) x.classList.toggle("on", x.dataset.k === "missing"); draw(); grid.scrollIntoView({ block: "start", behavior: "smooth" }); } }, [
+          el("b", { text: d.maps[m] || `Map ${m}` }), el("span", { class: "muted", text: `${ps.length} missing` }),
+          el("span", { class: "pc-pics" }, ps.slice(0, 6).map((p) => petPic(p[0], p[5], "petpic xs")))])) : [el("p", { class: "muted", text: "Every pet from monsters collected. ✓" })]));
+    }
+
     chips.addEventListener("click", (e) => {
       const b = e.target.closest(".evc"); if (!b) return;
       kind = b.dataset.k;
       for (const c of chips.children) { c.classList.toggle("on", c === b); c.setAttribute("aria-pressed", String(c === b)); }
-      show();
+      draw();
     });
     let wait = 0;
-    input.addEventListener("input", () => { clearTimeout(wait); wait = setTimeout(() => { find = input.value.trim(); show(); }, 150); });
-    show();
+    input.addEventListener("input", () => { clearTimeout(wait); wait = setTimeout(() => { find = input.value.trim(); draw(); }, 150); });
+    addEventListener("storage", (e) => { if (e.key === OWN_KEY && grid.isConnected) { owned = ownedSet(); draw(); } });
+
+    // carry it: a code for another browser, a link to show a friend, and taking a code in
+    const said = el("span", { class: "muted pc-said", role: "status" });
+    const copy = async (text, what) => { try { await navigator.clipboard.writeText(text); said.textContent = `${what} copied`; } catch { prompt(`Copy ${what.toLowerCase()}`, text); } };
+    const tools = other ? el("div", { class: "pc-tools" }, [el("span", { class: "pc-them", text: "You're looking at someone else's collection." }),
+      el("button", { class: "seg-b", type: "button", text: "Make it mine", title: "Replace your collection with this one", onclick: () => {
+        if (!confirm("Replace your pet collection in this browser with this one?")) return;
+        saveOwned(other); location.hash = "#/field/pets"; } }),
+      el("a", { class: "seg-b", href: "#/field/pets", text: "Back to mine" })])
+      : el("div", { class: "pc-tools" }, [
+        el("button", { class: "seg-b", type: "button", text: "Share my collection", onclick: () => copy(`${location.origin}${location.pathname}#/field/pets/${codeOf(d, ownedSet())}`, "Link") }),
+        el("button", { class: "seg-b", type: "button", text: "Copy code", title: "To bring your collection to another browser", onclick: () => copy(codeOf(d, ownedSet()), "Code") }),
+        el("button", { class: "seg-b", type: "button", text: "Paste code", onclick: () => {
+          const c = (prompt("Paste a collection code (from Copy code)") || "").trim(); if (!c) return;
+          const set = setOf(d, c); if (!set) { said.textContent = "That isn't a collection code"; return; }
+          if (!confirm(`Replace your collection with this one (${set.size} pets)?`)) return;
+          saveOwned(set); owned = set; draw(); dispatchEvent(new Event("dm-pets")); said.textContent = `${set.size} pets taken in`; } }),
+        said]);
+
+    draw();
     const panel = el("section", { class: "panel" }, [
-      el("div", { class: "hd" }, [el("span", { text: "Pets" }), count]),
-      el("div", { class: "bd" }, [el("div", { class: "pet-bar" }, [input, chips]), grid]),
+      el("div", { class: "hd" }, [el("span", { text: other ? "Their pet collection" : "Pet collection" }), count]),
+      el("div", { class: "bd" }, [el("div", { class: "pc-top" }, [prog, next]), tools,
+        el("div", { class: "pet-bar" }, [input, seg, mapPick, chips]), grid]),
     ]);
+    // the field bosses' live times on your server, for the pets they give
+    summary().then((sm) => {
+      if (!sm || !grid.isConnected) return;
+      live = new Map(sm.rows.map((r) => { const b = d.bosses.find((x) => x[0] === r.code); return b && b[4] ? [b[4], r] : null; }).filter(Boolean));
+      if (live.size) draw();
+    }).catch(() => {});
+    const tick = setInterval(() => { if (!grid.isConnected) { clearInterval(tick); return; }
+      for (const x of grid.querySelectorAll(".pc-live.due")) { const id = +x.closest(".pet").id.slice(4), r = live.get(id);
+        if (r && r.at > Date.now()) x.lastChild.textContent = `${r.name} back in ${left((r.at - Date.now()) / 1000)}`; } }, 1000);
     if (want) requestAnimationFrame(() => { const p = document.getElementById(`pet-${want[1]}`); if (p) p.scrollIntoView({ block: "center" }); });
     return panel;
   }

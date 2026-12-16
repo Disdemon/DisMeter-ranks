@@ -116,6 +116,9 @@
       el("span", { class: "badge " + (kill ? "kill-ok" : "enrage"),
         text: kill ? "✓ Kill" : resText({ result: log.result, hp: (log.meter.health || []).length ? log.meter.health[log.meter.health.length - 1] / 10 : null }) }),
       el("span", { class: "spacer" }),
+      el("button", { class: "seg-b lk-copy", type: "button", title: "A link that shows this log's boss, result and top DPS when pasted into Discord",
+        onclick: async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(shareLink("log", id)); b.textContent = "✓ Link copied"; }
+          catch { prompt("Copy this link", shareLink("log", id)); } setTimeout(() => { b.textContent = "🔗 Copy link"; }, 2000); } }, ["🔗 Copy link"]),
       log.replay ? el("a", { class: "cta small", href: `#/log/${id}/replay` }, [
         el("span", { class: "ic", text: "▶" }), el("b", { text: "Watch replay" })]) : null,
     ]), log.boss.npc, log.map));
@@ -913,7 +916,7 @@
         parse: mode === "done" && pp ? pp.all : null, week: mode === "done" && pp ? pp.week : null,
         bracket: mode === "done" && pp && pp.bracket != null ? { pct: pp.bracket, range: rangeText(pp.range) } : null,
         rank: [list.findIndex((x) => x.p === r.p) + 1, list.length],
-        link: `${location.origin}${location.pathname}#/log/${log.id}` } };
+        link: shareLink("log", log.id) } };
     })]));
     if (mode === "done") {  // compare: with another of the class here, else the next biggest; and with the class's best ranked log
       const done = (log.tables.done || []).slice().sort((x, y) => y.amount - x.amount).filter((x) => x.p !== r.p);
@@ -2428,7 +2431,7 @@
         window.DMShare ? DMShare.button(() => ({ file: `dismeter-${slugOf(c.name)}`, card: { kind: "profile", name: c.name, cls: c.class || CLASSES[c.cls],
           server: typeof srvLabel === "function" ? srvLabel(c.server, true) : "", legion: c.legion, cp: (ranked[0] && ranked[0].best.cp) || null, bpa, mpa,
           bosses: ranked.map((r, i) => ({ npc: r.npc, name: r.name, parse: bestP[i], dps: r.best.dps })).sort((a, b) => (b.parse ?? -1) - (a.parse ?? -1)),
-          link: `${location.origin}${location.pathname}${charHref(c.server, c.name)}` } })) : null]));
+          link: shareLink("char", c.server, c.name) } })) : null]));
     }
     if (ranked.length) perf.append(el("div", { class: "panel", style: "margin-bottom:18px" }, [
       el("div", { class: "hd" }, [el("span", { text: "Ranked runs" }), el("span", { class: "sub", text: "kills sent for the rankings, best of each boss" })]),

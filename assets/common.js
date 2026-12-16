@@ -39,6 +39,13 @@ async function fetchJSON(path) {
 // <meta name="dm-api" content="https://your-server/">; without one, the demo copy under data/ is used
 // (it mirrors the server's /v1/logs/... paths).
 const API = (document.querySelector('meta[name="dm-api"]')?.content || "").replace(/\/?$/, "/");
+// a link to paste into a chat: the server's short link (/s/..., which carries a preview for Discord and the like and
+// sends people on here) when the site has a server, else this page's own address. kind: "log" id, or "char" [server, name]
+function shareLink(kind, a, b) {
+  const own = `${location.origin}${location.pathname}`;
+  if (API === "/") return kind === "log" ? `${own}#/log/${a}` : `${own}#/character/${a}/${encodeURIComponent(b)}`;
+  return kind === "log" ? `${API}s/${a}` : `${API}s/c/${a}/${encodeURIComponent(b)}`;
+}
 function apiJSON(path) {
   if (API === "/") return getJSON(path);
   return remembered(`a:${path}`, path, () => fetchAPI(path));
