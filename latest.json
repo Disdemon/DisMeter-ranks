@@ -1,5 +1,5 @@
 {
- "built": "2026-12-17T15:08:52Z",
+ "built": "2026-12-17T17:09:13Z",
  "files": {
   "ranks/1149566976.json.gz": "5201b8a9a659650ee0b768ad1fdcc400717531858715fe82f7b0c3800a3b1f31",
   "ranks/1149698048.json.gz": "d655021353d585c1fdcb14bfec4c4c33d0c0dd462222805620201d5a18756bac",
@@ -62,9 +62,11 @@
   "ranks/429326336.json.gz": "861f62c04ad818b66a237ac1c2534d8953222914ec5cabadde256d980a3907bf",
   "ranks/429391872.json.gz": "3f846833be3f33aa21a2b5aa72c1727d766ba44c4fed5421aaba0fe16f82fcba",
   "ranks/433258496.json.gz": "678c19abde2cb8314a28711a4d58e34e7864d00e97aab64fa10ff1e31248ea72",
-  "ranks/468516864.json.gz": "671e741ad1007d08d4505f10037094fa2d7cfe8766f33319dc72538d5601b808"
+  "ranks/468451328.json.gz": "565701f33339a493621990819fe36e1f6ff6b17f9ab2a5903de7f83af40fcd57",
+  "ranks/468516864.json.gz": "cabfe1dade3f4b23a25b938456b21a35d6c2e5f3a9638b167b01b091edff007c",
+  "ranks/468582400.json.gz": "726671a87eb782cdafba34b2f9b597c3dd98db0bfaceb9bd6cd96e338cfb5c67"
  },
  "format": "vigil-ranks-1",
  "key": "vigil-ranks-1",
- "sig": "5Q8RFmSmK6rLGPl3ROO7xZNK4JoUTEEqKi3PSxtlsBi28I2lG6q+BNUZ3gFBlQjimxw3iiU+jY+3OthTsCaVAg=="
+ "sig": "eHJvjfjNj+fe4NC4qyUh+0iPKQZVsHvk4uw4/+iHfIzNEq/AmDQYJrAdlNnphNf7RMSExzY/kwi8FT1lS1e2Ag=="
 }
