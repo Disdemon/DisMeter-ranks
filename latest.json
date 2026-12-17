@@ -1,11 +1,11 @@
 {
- "built": "2026-12-17T03:37:32Z",
+ "built": "2026-12-17T04:07:44Z",
  "files": {
   "ranks/1149566976.json.gz": "5201b8a9a659650ee0b768ad1fdcc400717531858715fe82f7b0c3800a3b1f31",
   "ranks/1149698048.json.gz": "d655021353d585c1fdcb14bfec4c4c33d0c0dd462222805620201d5a18756bac",
-  "ranks/1804926976.json.gz": "3e859aac0e9e0c425c65caa0d984f04f234efa8d22ae14e77c3e718a7b75f6dc",
-  "ranks/1804992512.json.gz": "5fc58f19a8d427205c244410ca3f5248883390ad3824c4c24b27aaa8a7f9416d",
-  "ranks/1805058048.json.gz": "b4e7ce4542eb6ab2609500d46e753e076298d11b25ddc6d844815877492bf0ff",
+  "ranks/1804926976.json.gz": "ca7914465c0e33e27ee2b3cb0ea889d96a720bf865907ae68b9a950707d10795",
+  "ranks/1804992512.json.gz": "b8215d5f774002df21211dab34edcc4c1fab7741adb5a3bbc61364e13ad6824b",
+  "ranks/1805058048.json.gz": "4468f6549435fec3c3ebe414d7b05761df9b8d33c6cd6697c4485a8896042533",
   "ranks/2300104.json.gz": "0298c6a35e87d9834d970acc7eba776186ef74177cb5b1bb5cb12d071aac61ea",
   "ranks/2300282.json.gz": "a4e585d72f974364ea86973ddd92846f38ec703f84178810ae2dd03bd9363491",
   "ranks/2300283.json.gz": "703e9b74f4b53a3ad13cb1bcfd1c2e71fb2f4b426759dc87816c2a2f2e1ed786",
@@ -43,7 +43,7 @@
   "ranks/2343601.json.gz": "199b0c605f2bdac2a58187b305b1366bca14d19675eebb9112cebd226fd63a37",
   "ranks/2343615.json.gz": "5e1e885fec4c47773937420338409426ca6efdfb81839b91f66efc9a257a270a",
   "ranks/2343616.json.gz": "3e8930174ba71c7dfc2b2ad7fb8e98c9bc924d781d0b8ab7274d877ff83f88b7",
-  "ranks/2346601.json.gz": "d7471f6660dccee5611a7f5fcff1553aaf64946a87d88ef25f78e842800daaa4",
+  "ranks/2346601.json.gz": "47bc54951ba2e8b7a576d28e7bf61abe26db68c70895fcbb47aefd9eca6158b6",
   "ranks/2346615.json.gz": "361eaff5530461ab5c7a47d0985ea886232bee2c4ace40ef2e0dffe0d828fa63",
   "ranks/2346616.json.gz": "95f4872013447b09b1a83a5fba2a098d89208ed8333702c9d8c2cd36ff965aea",
   "ranks/2350707.json.gz": "86f40b5c97008714662fcb9a0f173ca4aa946dc9df3458c9876f7a08de9e7f01",
@@ -64,5 +64,5 @@
  },
  "format": "vigil-ranks-1",
  "key": "vigil-ranks-1",
- "sig": "S2rtGhwagC92vM6IAq0cazVPX7ZKZUsjPMjbnUc9Wbwk2uFi3ja/L3ntxCSg7A1y9ZkfcF14lXAxGUmhlDWPBQ=="
+ "sig": "mq97/JYoJO3cvnz3EPfljvjDE/j1RE2LDYc9zJnKE3Qvqz5KFZAGHEVkgG7N1A3uBzGbTsBCihgmWu2nE4H4CQ=="
 }
