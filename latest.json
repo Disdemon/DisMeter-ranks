@@ -1,5 +1,5 @@
 {
- "built": "2026-12-20T18:19:36Z",
+ "built": "2026-12-20T18:49:46Z",
  "files": {
   "ranks/1149566976.json.gz": "87e41663a4ead7e6095339987231b48f09bfc94552825350fb59152e3896f48e",
   "ranks/1149698048.json.gz": "d655021353d585c1fdcb14bfec4c4c33d0c0dd462222805620201d5a18756bac",
@@ -18,12 +18,12 @@
   "ranks/2300909.json.gz": "fc5363580e0ad6f28e1738ab801e40a8e63b35d012616dd5a73ed6bf534150d4",
   "ranks/2300910.json.gz": "07cf2dce0a4eb36cf906fc5bb0384fa51d39f57c6b3e079943f79cd396594673",
   "ranks/2301006.json.gz": "262d2af802dc1325a989926078ca425ceee8b24ff31ecf8fd23b8e4b3ba6fbe5",
-  "ranks/2320104.json.gz": "a3851a45e599e249895973263da84d6955f086fc28f7bc3b2a829da86c0954f5",
+  "ranks/2320104.json.gz": "19ec79d80c1d347c68067972667a20acd8ffcb43b3a8933b4340b8b701e14a13",
   "ranks/2320108.json.gz": "475a87cefed1362e8f82e2840404c890b9ece7f4cb3c78009448aa1acc758d00",
   "ranks/2320171.json.gz": "1904d088d21a83433a5a400a90cc2b8194fb393926a11634ac518b07630da8b0",
-  "ranks/2320206.json.gz": "db69faac8d38e4f9dd97aa36aabbd17fd4837784dfd69d6ec824d72a22ebf610",
-  "ranks/2320207.json.gz": "c19c2e134758ad2c6c5a0cbdc5b02a777586abb186459fe7f7f656ec495d9bef",
-  "ranks/2320218.json.gz": "16116cccec1cbac19111654454b4597bcee53cf89c62b5db814980273247ad11",
+  "ranks/2320206.json.gz": "24a8be9ad20f5925ea0b7ee5edb22f70f4b8c7a3535eecbe3a1c224d21d71e69",
+  "ranks/2320207.json.gz": "899c5cc4dbc91ac462e45f6655b0e23b360758dfa52116ad16e64a2b10e8a665",
+  "ranks/2320218.json.gz": "b19168cd415909c4611b71b52f74850cb4bcfd63d9b25f4d35b9e17d139526d9",
   "ranks/2320311.json.gz": "eaedf41fe5f92fa27f73200ab4f6455217e4839ff17c362984fd2ce40026cf2e",
   "ranks/2320312.json.gz": "c5eacc1579a53ef22212197061dacd08ab50b34aa8b6dce230dbac9cee063817",
   "ranks/2320371.json.gz": "48db63e36baaf5d4e86ab21acd8facc5d956f57aa85d70278201f23abe8f0acf",
@@ -74,5 +74,5 @@
  },
  "format": "vigil-ranks-1",
  "key": "vigil-ranks-1",
- "sig": "QfXR6U+5nsfdPEvYAOuh6G9mDAdrudy5M473n1TYRsekyu7MRHlyQrjqG/d7KUtmBwvphcBoDrgKJy3SBEHOCg=="
+ "sig": "TP5ZTQoVc1djK+UN+A7UxYtKowYnB41TLSEJUGl0E+JeyV2smZs+uVZjTigV0c6IbrFU+Kr0WU87EPUX4bsqBw=="
 }
