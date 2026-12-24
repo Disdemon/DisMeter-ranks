@@ -1,5 +1,5 @@
 {
- "built": "2026-12-24T05:04:15Z",
+ "built": "2026-12-24T05:34:28Z",
  "files": {
   "ranks/1149566976.json.gz": "d4d9891a01ec141c775e7f6530f14840701fda08be4bdcb2ec9661cf5583f146",
   "ranks/1149632512.json.gz": "db75882cc242c2baac55763fbfec4060e67045760620fe624e033351c6b548d6",
@@ -71,8 +71,8 @@
   "ranks/4125294592.json.gz": "bf685d336a48f149382771f33107fe9b8f348dae75d69c4a432070b1d63cfc3b",
   "ranks/4125360128.json.gz": "7352698d3d7d2446a398e0eae5077fa84364fccfb11c4d9a86e5231279711899",
   "ranks/4125425664.json.gz": "51cf5409c4c9b6f1e4c15c5bc7b43a3e7771d8d777b8c3c8ac1f08d44372da6e",
-  "ranks/418971648.json.gz": "bd5490a0b323c4e4a7b03e731b604777d3c5418c358ef9ebb7c5360c812bdf28",
-  "ranks/419037184.json.gz": "5db7b0dcd6992028f501ab6caf6d7d675c54a28bbf9d074ce8b4f3cc184c2944",
+  "ranks/418971648.json.gz": "3b9f50ab98d1f769c411841ee0d59e3c65274f2472f2928c043508a1fda0b329",
+  "ranks/419037184.json.gz": "cda7b648a5a7d71f35516cca381eb37f25668aaf9bcab695c067456630d4dfc9",
   "ranks/419102720.json.gz": "ec3b89c64c29be43d32f2e6dc5ba8f078e22e8eb0841c0b37da673bd28b3da51",
   "ranks/427425792.json.gz": "8ec36db0e9fe0df3bd64a8b1560a5dd7e17a5463d50d81cc11501f2d8283367c",
   "ranks/429326336.json.gz": "437648ae9549ab565e0bcab8d382734bd630688b85b877f55c88f9eabad28d1f",
@@ -85,5 +85,5 @@
  },
  "format": "vigil-ranks-1",
  "key": "vigil-ranks-1",
- "sig": "l8bkrOuJ+Gk5/VU4QyinbKm5TgC7ezQZ0I5ArX5WzIMFxNBh6RbGv1jvFqGWCw0OOTJbHGmJCcZm7p1e+zlUAg=="
+ "sig": "AifOCoo9wPAg4VJSLKCT2q4yq8BzpITD/nxtlT44EFPKuZbN7A7lQ0arXsd3NOZ13i68wMbUDmX0LYjTYSlcDw=="
 }
