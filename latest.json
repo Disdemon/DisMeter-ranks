@@ -1,5 +1,5 @@
 {
- "built": "2026-12-24T21:06:10Z",
+ "built": "2026-12-25T00:06:25Z",
  "files": {
   "ranks/1149566976.json.gz": "dc9376cb671916b5ba585876a88ef3524d0800cfd5da71e06059267ac83f97bc",
   "ranks/1149632512.json.gz": "db75882cc242c2baac55763fbfec4060e67045760620fe624e033351c6b548d6",
@@ -10,7 +10,7 @@
   "ranks/1772814336.json.gz": "c2bbf6d9259984d616cb1a7e259d1b214e0e1de308386c2ae72ab9c0d8941e2e",
   "ranks/1804926976.json.gz": "c352536a229b0cb3b0cd1cbc961f1c7f10ae081596c5c17f9cb5ee502330958c",
   "ranks/1804992512.json.gz": "fac8ca11e70a8ffbc19cdc6e509ade7372f061ad6a8a00dd4e485e64585b2c4f",
-  "ranks/1805058048.json.gz": "c94ca2cd7199fe8603e155a396d6fc83d641488fe2097003bd5ea36b4cbc4b5c",
+  "ranks/1805058048.json.gz": "07c7a7014bb88901dbd7ae51cf15cf8939c4924c2421cb919e2834fdf3b5c590",
   "ranks/2300104.json.gz": "0298c6a35e87d9834d970acc7eba776186ef74177cb5b1bb5cb12d071aac61ea",
   "ranks/2300282.json.gz": "a4e585d72f974364ea86973ddd92846f38ec703f84178810ae2dd03bd9363491",
   "ranks/2300283.json.gz": "703e9b74f4b53a3ad13cb1bcfd1c2e71fb2f4b426759dc87816c2a2f2e1ed786",
@@ -79,11 +79,11 @@
   "ranks/429391872.json.gz": "fd6bae9705c7425101e227d64860497265d95361fa9a8257b9670ae5d757ca8b",
   "ranks/433258496.json.gz": "66b4c40473ea3650d93a6ee8a6b0b10133cdb640c4229a84ca74094879446ab3",
   "ranks/468451328.json.gz": "1ccfbaf33f69452e38a17a097aa4528524f002da96d1f26ba6dea0f825f55e8d",
-  "ranks/468516864.json.gz": "242aea7b82e8fa405221178aef15bfaf9cd80a638502af876178a415285a9677",
+  "ranks/468516864.json.gz": "d7c376db60c835259c6a535c4d6b0773550a0a84c942087292b283d6b9a6ca25",
   "ranks/468582400.json.gz": "8292c56ea0c959a14af440f6db94efa1ad2d0cf50096adcd46b5a290076b8c9c",
   "ranks/474873856.json.gz": "53f1f5940158be4da87eb93efd68613230f990af5a63cb19d28cc25452b173b2"
  },
  "format": "vigil-ranks-1",
  "key": "vigil-ranks-1",
- "sig": "lgnv3eFhdzAXuHuXRhwXBWqlqEqxqz7M39olNoR7tHzXwMQ2kQh+XnaPvzEjmpg49R/h7A9+UQR5Kq/gf5jDBQ=="
+ "sig": "Dp1vFqkFrKF0uukHjkjasihgWVvP3q08mLyQp3TXzXuK3PS+f4kDZ0St+ji7xH19VSWLY6YAoJsUCzqSWATWAA=="
 }
